@@ -547,7 +547,7 @@ private fun ProxyOptionCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ProxyTypeBadge(option.type)
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.weight(1f))
                 ProxyDelayBadge(option)
             }
         }
