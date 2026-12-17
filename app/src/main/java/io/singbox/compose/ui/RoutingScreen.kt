@@ -69,8 +69,7 @@ private sealed interface ProxyListEntry {
 
 /**
  * Collapsible proxy-policy browser modeled after the Clash Verge Rev proxy
- * page. Clicking a group header expands its options in a compact two-column
- * grid; only one group is expanded at a time.
+ * page. Clicking a group header expands or collapses its compact option list.
  */
 @Composable
 fun RoutingScreen(
@@ -193,7 +192,7 @@ fun RoutingScreen(
                         onSelectProxy = onSelectProxy,
                         modifier = Modifier
                             .padding(horizontal = AppDimens.ScreenHorizontal)
-                            .padding(top = 5.dp),
+                            .padding(top = 3.dp),
                     )
                 }
             }
@@ -303,14 +302,53 @@ private fun ProxyGroupHeader(
                 }
             }
             Spacer(Modifier.width(7.dp))
-            Icon(
-                painterResource(
-                    if (expanded) R.drawable.ic_arrow_up else R.drawable.ic_arrow_down,
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = if (expanded) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                } else {
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
+                },
+                border = BorderStroke(
+                    1.dp,
+                    if (expanded) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.46f)
+                    } else {
+                        semantic.line
+                    },
                 ),
-                contentDescription = if (expanded) "收起策略组" else "展开策略组",
-                modifier = Modifier.size(17.dp),
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
+                tonalElevation = 0.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = if (expanded) "收起" else "展开",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                        color = if (expanded) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            semantic.muted
+                        },
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    Icon(
+                        painterResource(
+                            if (expanded) R.drawable.ic_arrow_up else R.drawable.ic_arrow_down,
+                        ),
+                        contentDescription = if (expanded) "收起策略组" else "展开策略组",
+                        modifier = Modifier.size(14.dp),
+                        tint = if (expanded) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            semantic.muted
+                        },
+                    )
+                }
+            }
         }
     }
 }
@@ -376,7 +414,9 @@ private fun ProxyOptionRow(
         option = option,
         selectable = group.selectable,
         onClick = { onSelectProxy(group.name, option.name) },
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .padding(start = 18.dp)
+            .fillMaxWidth(),
     )
 }
 
@@ -391,7 +431,7 @@ private fun ProxyOptionCard(
     Surface(
         onClick = onClick,
         enabled = selectable && !option.selected,
-        modifier = modifier.height(62.dp),
+        modifier = modifier.height(48.dp),
         shape = RoundedCornerShape(12.dp),
         color = if (option.selected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.84f)
@@ -409,8 +449,8 @@ private fun ProxyOptionCard(
         tonalElevation = 0.dp,
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
