@@ -15,13 +15,13 @@ import io.singbox.compose.data.NetworkHttpStatusException
 import io.singbox.compose.data.NetworkTimeoutException
 import java.io.File
 import java.security.MessageDigest
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 data class AppUpdate(
     val version: String,
@@ -29,17 +29,14 @@ data class AppUpdate(
     val releaseNotes: String,
     val apkUrl: String,
     val apkSize: Long,
+    val expectedSha256: String? = null,
+    val assetName: String = "",
 )
 
 data class AppUpdateCheck(
     val update: AppUpdate?,
     val endpoints: List<UpdateEndpointResult>,
     val error: String? = null,
-)
-
-private data class EndpointFetchOutcome(
-    val update: AppUpdate? = null,
-    val failure: Exception? = null,
 )
 
 class AppUpdater(private val context: Context) {
@@ -50,12 +47,9 @@ class AppUpdater(private val context: Context) {
         selectedEndpointId: String? = null,
     ): AppUpdateCheck = withContext(Dispatchers.IO) {
         val endpoints = probeEndpointsInternal(LATEST_RELEASE_URL, accelerators)
-        val available = endpoints.filter { it.available }
-        if (available.isEmpty()) {
-            error("无法访问 GitHub 更新服务，请检查网络或添加可用的加速地址")
-        }
-        val fetchOrder = updateEndpointFetchOrder(endpoints, selectedEndpointId)
-        if (selectedEndpointId != null && fetchOrder.isEmpty()) {
+        if (selectedEndpointId != null &&
+            endpoints.none { it.available && it.accelerator.id == selectedEndpointId }
+        ) {
             val selectedName = endpoints
                 .firstOrNull { it.accelerator.id == selectedEndpointId }
                 ?.accelerator
@@ -68,39 +62,19 @@ class AppUpdater(private val context: Context) {
             )
         }
 
-        val outcomes = coroutineScope {
-            fetchOrder.map { accelerator ->
-                async(Dispatchers.IO) {
-                    try {
-                        EndpointFetchOutcome(update = fetchLatestUpdate(accelerator))
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        EndpointFetchOutcome(failure = failure)
-                    }
-                }
-            }.awaitAll()
-        }
-        val newest = outcomes
-            .mapNotNull { it.update }
-            .maxWithOrNull { first, second ->
-                VersionComparator.compare(first.version, second.version)
-            }
-        if (newest != null) {
-            return@withContext AppUpdateCheck(newest, endpoints)
-        }
-        if (outcomes.any { it.failure == null }) {
-            return@withContext AppUpdateCheck(null, endpoints)
-        }
-        val lastFailure = outcomes.mapNotNull { it.failure }.firstOrNull()
-        if (selectedEndpointId != null) {
+        // Accelerator endpoints transport release bytes only. Update metadata
+        // and its trusted digest always come directly from the official GitHub
+        // API and are never accepted from a third-party proxy.
+        val update = try {
+            fetchLatestUpdateOfficial()
+        } catch (failure: Exception) {
             return@withContext AppUpdateCheck(
                 update = null,
                 endpoints = endpoints,
-                error = "所选线路检查更新失败：${lastFailure?.message ?: "未知错误"}",
+                error = "检查更新失败：${failure.message ?: "官方更新服务不可用"}",
             )
         }
-        error("检查更新失败：${lastFailure?.message ?: "所有线路均不可用"}")
+        return@withContext AppUpdateCheck(update = update, endpoints = endpoints)
     }
 
     suspend fun probeEndpoints(
@@ -108,11 +82,11 @@ class AppUpdater(private val context: Context) {
         accelerators: List<UpdateAccelerator>,
     ): List<UpdateEndpointResult> = probeEndpointsInternal(targetUrl, accelerators)
 
-    private suspend fun fetchLatestUpdate(accelerator: UpdateAccelerator): AppUpdate? {
+    private suspend fun fetchLatestUpdateOfficial(): AppUpdate? {
         val release = try {
             network.getJson(
                 HttpRequestSpec(
-                    url = buildAcceleratedUrl(LATEST_RELEASE_URL, accelerator),
+                    url = LATEST_RELEASE_URL,
                     connectTimeoutMs = CONNECT_TIMEOUT_MS,
                     readTimeoutMs = READ_TIMEOUT_MS,
                     maxResponseBytes = MAX_JSON_SIZE,
@@ -126,37 +100,7 @@ class AppUpdater(private val context: Context) {
             }
             throw failure
         }
-        val tag = release.optString("tag_name").trim()
-        if (tag.isBlank()) error("更新接口返回内容无效")
-        val version = tag.removePrefix("v").trim()
-        if (!VersionComparator.isNewer(version, BuildConfig.VERSION_NAME)) {
-            return null
-        }
-        val assets = release.optJSONArray("assets")
-            ?: error("最新版本没有可下载的文件")
-        val apkAsset = buildList {
-            for (index in 0 until assets.length()) {
-                add(assets.getJSONObject(index))
-            }
-        }.firstOrNull {
-            it.optString("name").endsWith(".apk", ignoreCase = true)
-        } ?: error("最新版本没有 APK 文件")
-        val apkUrl = apkAsset.getString("browser_download_url").trim()
-        if (!apkUrl.startsWith("https://", ignoreCase = true)) {
-            error("更新接口返回了不安全的下载地址")
-        }
-
-        return AppUpdate(
-            version = version,
-            tag = tag,
-            releaseNotes = release.opt("body")
-                ?.takeUnless { it == JSONObject.NULL }
-                ?.toString()
-                ?.trim()
-                .orEmpty(),
-            apkUrl = apkUrl,
-            apkSize = apkAsset.optLong("size"),
-        )
+        return UpdateSecurity.parseRelease(release, BuildConfig.VERSION_NAME)
     }
 
     suspend fun download(
@@ -168,29 +112,33 @@ class AppUpdater(private val context: Context) {
         if (accelerators.isEmpty()) {
             error("没有可用的下载线路，请先重新检测延迟")
         }
+        UpdateSecurity.validateUpdateForDownload(update)
         val directory = File(context.cacheDir, UPDATE_DIRECTORY).apply { mkdirs() }
-        val target = File(directory, "mh-box-${update.version}.apk")
-        val partial = File(directory, "${target.name}.part")
+        val published = File(directory, UpdateSecurity.PUBLISHED_APK_NAME)
         var lastFailure: Exception? = null
 
         for (accelerator in accelerators) {
-            partial.delete()
+            val staging = File(directory, "staging-${UUID.randomUUID()}").apply { mkdirs() }
+            val candidate = File(staging, "candidate.apk")
+            val partial = File(staging, "candidate.apk.part")
             try {
                 onEndpoint(accelerator)
                 onProgress(null)
                 return@withContext downloadFromEndpoint(
                     update = update,
                     accelerator = accelerator,
-                    target = target,
+                    candidate = candidate,
                     partial = partial,
+                    published = published,
                     onProgress = onProgress,
                 )
             } catch (cancelled: CancellationException) {
-                partial.delete()
+                staging.deleteRecursively()
                 throw cancelled
             } catch (failure: Exception) {
-                partial.delete()
                 lastFailure = failure
+            } finally {
+                staging.deleteRecursively()
             }
         }
         error("所有下载线路均失败：${lastFailure?.message ?: "未知错误"}")
@@ -199,37 +147,36 @@ class AppUpdater(private val context: Context) {
     private suspend fun downloadFromEndpoint(
         update: AppUpdate,
         accelerator: UpdateAccelerator,
-        target: File,
+        candidate: File,
         partial: File,
+        published: File,
         onProgress: suspend (Int?) -> Unit,
     ): File {
-        if (update.apkSize > MAX_APK_SIZE) {
-            error("更新 APK 超过允许的大小")
-        }
+        UpdateSecurity.validateUpdateForDownload(update)
         val downloaded = network.download(
             request = HttpRequestSpec(
                 url = buildAcceleratedUrl(update.apkUrl, accelerator),
                 connectTimeoutMs = CONNECT_TIMEOUT_MS,
                 readTimeoutMs = READ_TIMEOUT_MS,
-                maxResponseBytes = MAX_APK_SIZE,
+                maxResponseBytes = UpdateSecurity.MAX_APK_SIZE,
                 accept = "application/octet-stream, */*;q=0.8",
                 userAgent = "mh-box/${BuildConfig.VERSION_NAME}",
                 headers = mapOf("Accept-Encoding" to "identity"),
             ),
             temporaryFile = partial,
-            targetFile = target,
+            targetFile = candidate,
             onProgress = onProgress,
         )
-        try {
-            if (downloaded.length() < MIN_APK_SIZE) error("下载的 APK 文件不完整")
-            validateDownloadedApk(downloaded)
-            return downloaded
-        } catch (failure: Exception) {
-            downloaded.delete()
-            throw failure
-        } finally {
-            partial.delete()
-        }
+        val archiveIdentity = readApkIdentity(downloaded)
+        val installedIdentity = readInstalledIdentity()
+        UpdateSecurity.validateAndPublish(
+            candidate = downloaded,
+            published = published,
+            update = update,
+            archiveIdentity = archiveIdentity,
+            installedIdentity = installedIdentity,
+        )
+        return published
     }
 
     private suspend fun probeEndpointsInternal(
@@ -253,7 +200,7 @@ class AppUpdater(private val context: Context) {
                 url = buildAcceleratedUrl(targetUrl, accelerator),
                 connectTimeoutMs = PROBE_TIMEOUT_MS,
                 readTimeoutMs = PROBE_TIMEOUT_MS,
-                maxResponseBytes = MAX_APK_SIZE,
+                maxResponseBytes = UpdateSecurity.MAX_APK_SIZE,
                 accept = "application/vnd.github+json, application/octet-stream;q=0.9, */*;q=0.8",
                 userAgent = "mh-box/${BuildConfig.VERSION_NAME}",
                 headers = mapOf(
@@ -325,29 +272,35 @@ class AppUpdater(private val context: Context) {
         }
     }
 
-    private fun validateDownloadedApk(apk: File) {
+    private fun readApkIdentity(apk: File): ApkIdentity {
         val packageManager = context.packageManager
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val flags = packageFlags()
+        val archive = packageManager.getPackageArchiveInfo(apk.absolutePath, flags)
+            ?: error("无法读取下载的 APK")
+        return archive.identity()
+    }
+
+    private fun readInstalledIdentity(): ApkIdentity {
+        val installed = context.packageManager.getPackageInfo(
+            context.packageName,
+            packageFlags(),
+        )
+        return installed.identity()
+    }
+
+    private fun packageFlags(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             PackageManager.GET_SIGNING_CERTIFICATES
         } else {
             @Suppress("DEPRECATION")
             PackageManager.GET_SIGNATURES
         }
-        val archive = packageManager.getPackageArchiveInfo(apk.absolutePath, flags)
-            ?: error("无法读取下载的 APK")
-        if (archive.packageName != context.packageName) {
-            error("下载文件的包名不匹配")
-        }
-        val installed = packageManager.getPackageInfo(context.packageName, flags)
-        if (versionCode(archive) <= versionCode(installed)) {
-            error("下载的 APK 版本不高于当前版本")
-        }
-        val installedSigners = signerHashes(installed)
-        val archiveSigners = signerHashes(archive)
-        if (installedSigners.isEmpty() || installedSigners != archiveSigners) {
-            error("APK 签名与当前版本不一致，无法覆盖安装")
-        }
-    }
+
+    private fun PackageInfo.identity(): ApkIdentity = ApkIdentity(
+        packageName = packageName,
+        versionCode = versionCode(this),
+        signerHashes = signerHashes(this),
+    )
 
     private fun versionCode(info: PackageInfo): Long =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -381,7 +334,5 @@ class AppUpdater(private val context: Context) {
         private const val PROBE_TIMEOUT_MS = 8_000
         private const val PROBE_BYTES = 1_024
         private const val MAX_JSON_SIZE = 1024L * 1024L
-        private const val MAX_APK_SIZE = 256L * 1024L * 1024L
-        private const val MIN_APK_SIZE = 1_000_000L
     }
 }
