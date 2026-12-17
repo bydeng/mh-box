@@ -15,6 +15,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONArray
 
 data class HttpRequestSpec(
     val url: String,
@@ -84,6 +85,8 @@ interface NetworkClient {
 
     suspend fun getJson(request: HttpRequestSpec): JSONObject
 
+    suspend fun getJsonArray(request: HttpRequestSpec): JSONArray
+
     suspend fun readPrefix(
         request: HttpRequestSpec,
         maxBytes: Int,
@@ -125,6 +128,15 @@ private class DefaultNetworkClient(
             JSONObject(text)
         } catch (error: Exception) {
             throw NetworkConnectionException("服务器返回的内容不是有效 JSON", error)
+        }
+    }
+
+    override suspend fun getJsonArray(request: HttpRequestSpec): JSONArray {
+        val text = getText(request).trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+        return try {
+            JSONArray(text)
+        } catch (error: Exception) {
+            throw NetworkConnectionException("服务器返回的内容不是有效 JSON 数组", error)
         }
     }
 

@@ -83,10 +83,10 @@ class AppUpdater(private val context: Context) {
     ): List<UpdateEndpointResult> = probeEndpointsInternal(targetUrl, accelerators)
 
     private suspend fun fetchLatestUpdateOfficial(): AppUpdate? {
-        val release = try {
-            network.getJson(
+        val releases = try {
+            network.getJsonArray(
                 HttpRequestSpec(
-                    url = LATEST_RELEASE_URL,
+                    url = LATEST_RELEASES_URL,
                     connectTimeoutMs = CONNECT_TIMEOUT_MS,
                     readTimeoutMs = READ_TIMEOUT_MS,
                     maxResponseBytes = MAX_JSON_SIZE,
@@ -101,8 +101,16 @@ class AppUpdater(private val context: Context) {
             }
             throw failure
         }
-        return UpdateSecurity.parseRelease(release, BuildConfig.VERSION_NAME)
+        return UpdateSecurity.parseLatestRelease(releases, installedVersionName())
     }
+
+    private fun installedVersionName(): String = runCatching {
+        context.packageManager
+            .getPackageInfo(context.packageName, 0)
+            .versionName
+            ?.trim()
+            ?.takeIf(String::isNotBlank)
+    }.getOrNull() ?: BuildConfig.VERSION_NAME
 
     suspend fun download(
         update: AppUpdate,
@@ -328,6 +336,8 @@ class AppUpdater(private val context: Context) {
     companion object {
         const val LATEST_RELEASE_URL =
             "https://api.github.com/repos/bydeng/mh-box/releases/latest"
+        const val LATEST_RELEASES_URL =
+            "https://api.github.com/repos/bydeng/mh-box/releases?per_page=30"
         private const val UPDATE_DIRECTORY = "updates"
         private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
         private const val CONNECT_TIMEOUT_MS = 15_000

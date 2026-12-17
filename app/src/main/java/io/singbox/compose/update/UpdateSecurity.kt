@@ -9,6 +9,7 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 import org.json.JSONObject
+import org.json.JSONArray
 
 internal data class ApkIdentity(
     val packageName: String,
@@ -71,6 +72,27 @@ internal object UpdateSecurity {
             expectedSha256 = digest?.substringAfter("sha256:")?.lowercase(),
             assetName = assetName,
         )
+    }
+
+    fun parseLatestRelease(releases: JSONArray, currentVersion: String): AppUpdate? {
+        var newest: AppUpdate? = null
+        for (index in 0 until releases.length()) {
+            val release = releases.optJSONObject(index) ?: continue
+            if (release.optBoolean("draft", false) ||
+                release.optBoolean("prerelease", false)
+            ) {
+                continue
+            }
+            val candidate = runCatching {
+                parseRelease(release, currentVersion)
+            }.getOrNull() ?: continue
+            if (newest == null ||
+                VersionComparator.isNewer(candidate.version, newest.version)
+            ) {
+                newest = candidate
+            }
+        }
+        return newest
     }
 
     fun validateUpdateForDownload(update: AppUpdate) {

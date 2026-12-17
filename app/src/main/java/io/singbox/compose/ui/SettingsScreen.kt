@@ -63,6 +63,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -120,7 +123,16 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val appVersion = BuildConfig.VERSION_NAME
+    val appVersion = remember(context) {
+        runCatching {
+            context.packageManager
+                .getPackageInfo(context.packageName, 0)
+                .versionName
+                ?.trim()
+        }.getOrNull()
+            ?.takeIf(String::isNotBlank)
+            ?: BuildConfig.VERSION_NAME
+    }
     var showApps by remember { mutableStateOf(false) }
     var appListPermissionDenied by remember { mutableStateOf(false) }
     var showDns by remember { mutableStateOf(false) }
@@ -1072,6 +1084,7 @@ private fun UpdateDialog(
     var activeEndpointName by remember { mutableStateOf<String?>(null) }
     var downloadedApk by remember { mutableStateOf<File?>(null) }
     var pendingInstall by remember { mutableStateOf<File?>(null) }
+    var installerLaunched by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var probeTargetUrl by remember {
         mutableStateOf(AppUpdater.LATEST_RELEASE_URL)
@@ -1087,6 +1100,7 @@ private fun UpdateDialog(
         val apk = pendingInstall
         pendingInstall = null
         if (apk != null && updater.canInstallPackages()) {
+            installerLaunched = true
             context.startActivity(updater.installIntent(apk))
         } else {
             error = "请允许 mh-box 安装未知应用后再试"
@@ -1096,11 +1110,25 @@ private fun UpdateDialog(
     fun install(apk: File) {
         error = null
         if (updater.canInstallPackages()) {
+            installerLaunched = true
             context.startActivity(updater.installIntent(apk))
         } else {
             pendingInstall = apk
             installPermissionLauncher.launch(updater.installPermissionIntent())
         }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && installerLaunched) {
+                installerLaunched = false
+                downloadedApk = null
+                checkRequest += 1
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     fun refreshAfterAcceleratorChange() {

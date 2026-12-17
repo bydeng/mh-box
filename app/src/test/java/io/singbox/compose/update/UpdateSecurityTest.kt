@@ -41,6 +41,23 @@ class UpdateSecurityTest {
     }
 
     @Test
+    fun picksHighestStableReleaseWhenLatestPointerIsStale() {
+        val releases = JSONArray()
+            .put(releaseJson("v0.1.27", "mh-box-0.1.27-7584a53.apk"))
+            .put(releaseJson("v0.1.28", "mh-box-0.1.28-81e9654.apk"))
+            .put(
+                releaseJson("v0.1.29", "mh-box-0.1.29-decaf00.apk")
+                    .put("prerelease", true),
+            )
+
+        val update = UpdateSecurity.parseLatestRelease(releases, "0.1.27")
+
+        requireNotNull(update)
+        assertEquals("0.1.28", update.version)
+        assertNull(UpdateSecurity.parseLatestRelease(releases, "0.1.28"))
+    }
+
+    @Test
     fun rejectsTraversalTagsAssetNamesHostsAndInvalidDigest() {
         val cases = listOf(
             releaseJson(
