@@ -17,7 +17,7 @@ object SubscriptionImporter {
                 readTimeoutMs = 18_000,
                 maxResponseBytes = MAX_SUBSCRIPTION_SIZE.toLong(),
                 accept = "*/*",
-                userAgent = "SBC-BOX/0.1",
+                userAgent = "mh-box/0.1",
             ),
         )
         ShareLinkParser.parseMany(content)

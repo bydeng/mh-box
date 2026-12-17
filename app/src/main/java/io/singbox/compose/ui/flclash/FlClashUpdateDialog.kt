@@ -106,7 +106,7 @@ internal fun FlClashUpdateDialog(
         if (apk != null && updater.canInstallPackages()) {
             context.startActivity(updater.installIntent(apk))
         } else {
-            error = "请允许 SBC-BOX 安装未知应用后再试"
+            error = "请允许 mh-box 安装未知应用后再试"
         }
     }
 

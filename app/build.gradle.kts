@@ -34,7 +34,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "io.singbox.compose"
+        applicationId = "com.bydeng.mhbox"
         minSdk = 26
         targetSdk = 35
         versionCode = ciVersionCode ?: 1

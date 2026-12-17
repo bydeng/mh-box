@@ -127,7 +127,7 @@ internal fun FlClashSettingsScreen(
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
-                        "SBC-BOX v$appVersion · mihomo $kernelVersion",
+                        "mh-box v$appVersion · mihomo $kernelVersion",
                         modifier = Modifier.padding(top = 3.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -666,7 +666,7 @@ private fun FlClashAboutDialog(
     onDismiss: () -> Unit,
 ) {
     FlClashDialog(
-        title = "关于 SBC-BOX",
+        title = "关于 mh-box",
         onDismissRequest = onDismiss,
         confirmText = "知道了",
         onConfirm = onDismiss,

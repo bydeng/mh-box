@@ -212,7 +212,7 @@ internal fun FlClashAppProxyDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    "没有读取到应用列表。请允许 SBC-BOX 读取应用列表后重试。",
+                    "没有读取到应用列表。请允许 mh-box 读取应用列表后重试。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

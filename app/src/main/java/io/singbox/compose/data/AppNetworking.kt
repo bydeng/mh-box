@@ -9,7 +9,7 @@ import java.net.URL
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Keeps SBC-BOX's own update and download requests inside the active tunnel.
+ * Keeps mh-box's own update and download requests inside the active tunnel.
  *
  * The app package is excluded from the Android VPN interface to avoid routing
  * loops. When core is ready, traffic therefore uses the loopback Mixed inbound.

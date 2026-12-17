@@ -25,7 +25,7 @@ class KernelUpdater {
                 readTimeoutMs = 20_000,
                 maxResponseBytes = DEFAULT_JSON_MAX_BYTES,
                 accept = "application/vnd.github+json",
-                userAgent = "SBC-BOX/${BuildConfig.VERSION_NAME}",
+                userAgent = "mh-box/${BuildConfig.VERSION_NAME}",
             ),
         )
         val version = release.optString("tag_name").removePrefix("v").trim()

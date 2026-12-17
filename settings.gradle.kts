@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "SingBoxCompose"
+rootProject.name = "mh-box"
 include(":app")

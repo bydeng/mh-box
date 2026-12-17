@@ -297,7 +297,7 @@ class MihomoVpnService : VpnService() {
             settings.appProxyMode != AppProxyMode.INCLUDE || settings.appPackages.isNotEmpty(),
         ) { "白名单模式下请至少选择一个应用" }
         val builder = Builder()
-            .setSession("SBC-BOX · ${nodeName.ifBlank { "mihomo" }}")
+            .setSession("mh-box · ${nodeName.ifBlank { "mihomo" }}")
             .setMtu(9000)
             .addAddress("172.19.0.1", 30)
             // Keep IPv6 captured even when disabled. mihomo rejects it before

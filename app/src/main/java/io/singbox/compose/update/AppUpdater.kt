@@ -117,7 +117,7 @@ class AppUpdater(private val context: Context) {
                     readTimeoutMs = READ_TIMEOUT_MS,
                     maxResponseBytes = MAX_JSON_SIZE,
                     accept = "application/vnd.github+json",
-                    userAgent = "SBC-BOX/${BuildConfig.VERSION_NAME}",
+                    userAgent = "mh-box/${BuildConfig.VERSION_NAME}",
                 ),
             )
         } catch (failure: NetworkHttpStatusException) {
@@ -169,7 +169,7 @@ class AppUpdater(private val context: Context) {
             error("没有可用的下载线路，请先重新检测延迟")
         }
         val directory = File(context.cacheDir, UPDATE_DIRECTORY).apply { mkdirs() }
-        val target = File(directory, "SBC-BOX-${update.version}.apk")
+        val target = File(directory, "mh-box-${update.version}.apk")
         val partial = File(directory, "${target.name}.part")
         var lastFailure: Exception? = null
 
@@ -213,7 +213,7 @@ class AppUpdater(private val context: Context) {
                 readTimeoutMs = READ_TIMEOUT_MS,
                 maxResponseBytes = MAX_APK_SIZE,
                 accept = "application/octet-stream, */*;q=0.8",
-                userAgent = "SBC-BOX/${BuildConfig.VERSION_NAME}",
+                userAgent = "mh-box/${BuildConfig.VERSION_NAME}",
                 headers = mapOf("Accept-Encoding" to "identity"),
             ),
             temporaryFile = partial,
@@ -255,7 +255,7 @@ class AppUpdater(private val context: Context) {
                 readTimeoutMs = PROBE_TIMEOUT_MS,
                 maxResponseBytes = MAX_APK_SIZE,
                 accept = "application/vnd.github+json, application/octet-stream;q=0.9, */*;q=0.8",
-                userAgent = "SBC-BOX/${BuildConfig.VERSION_NAME}",
+                userAgent = "mh-box/${BuildConfig.VERSION_NAME}",
                 headers = mapOf(
                     "Range" to "bytes=0-1023",
                     "Accept-Encoding" to "identity",

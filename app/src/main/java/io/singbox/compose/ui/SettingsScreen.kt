@@ -216,7 +216,7 @@ fun SettingsScreen(
                         .padding(start = 11.dp),
                 ) {
                     Text(
-                        "SBC-BOX",
+                        "mh-box",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
@@ -500,7 +500,7 @@ fun SettingsScreen(
 
     if (showAbout) {
         SecondaryDialog(
-            title = "关于 SBC-BOX",
+            title = "关于 mh-box",
             onDismissRequest = { showAbout = false },
             infoText = "本应用直接绑定固定版本 mihomo，并使用独立的应用包名与数据目录。",
             confirmText = "知道了",
@@ -806,7 +806,7 @@ private fun AppProxyDialog(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                "没有读取到应用列表。请在系统应用设置中允许 SBC-BOX 读取应用列表后重试。",
+                                "没有读取到应用列表。请在系统应用设置中允许 mh-box 读取应用列表后重试。",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = AppSemanticColors.muted,
                             )
@@ -1148,7 +1148,7 @@ private fun UpdateDialog(
         if (apk != null && updater.canInstallPackages()) {
             context.startActivity(updater.installIntent(apk))
         } else {
-            error = "请允许 SBC-BOX 安装未知应用后再试"
+            error = "请允许 mh-box 安装未知应用后再试"
         }
     }
 

@@ -76,7 +76,7 @@ object RuleDownloader {
                     readTimeoutMs = 25_000,
                     maxResponseBytes = MAX_RULE_SIZE.toLong(),
                     accept = "*/*",
-                    userAgent = "SBC-BOX/0.1",
+                    userAgent = "mh-box/0.1",
                 ),
                 temporaryFile = temporary,
                 targetFile = raw,

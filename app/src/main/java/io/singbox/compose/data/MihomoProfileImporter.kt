@@ -17,7 +17,7 @@ object MihomoProfileImporter {
                 readTimeoutMs = 25_000,
                 maxResponseBytes = MAX_PROFILE_BYTES.toLong(),
                 accept = "application/yaml,text/yaml,text/plain,*/*",
-                userAgent = "SBC-BOX/0.1 mihomo",
+                userAgent = "mh-box/0.1 mihomo",
             ),
         ).trim()
         require(content.isNotEmpty()) { "mihomo 配置为空" }

@@ -1,6 +1,6 @@
-# SBC-BOX
+# mh-box
 
-SBC-BOX 是使用 Jetpack Compose、Material 3、Android `VpnService` 和 mihomo
+mh-box 是使用 Jetpack Compose、Material 3、Android `VpnService` 和 mihomo
 的独立 Android VPN 客户端。应用不生成节点、代理组或主分流规则；运行时只执行
 用户导入的完整 mihomo YAML 配置。
 
