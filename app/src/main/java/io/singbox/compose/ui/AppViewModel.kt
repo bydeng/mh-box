@@ -137,7 +137,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         require(url.startsWith("https://")) { "完整 mihomo 配置必须使用 HTTPS 链接" }
         val yaml = MihomoProfileImporter.download(url)
         val snapshot = mutableSnapshot.value
-        validateImportedMihomo(yaml, snapshot.settings)
+        validateImportedMihomo(
+            yaml,
+            snapshot.settings.copy(dnsOverrideEnabled = false),
+        )
         val now = System.currentTimeMillis()
         val name = draft.name.trim().ifBlank {
             io.singbox.compose.data.SubscriptionImporter.nameFromUrl(url)
@@ -177,7 +180,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val existing = mutableSnapshot.value.mihomoProfiles.firstOrNull { it.id == id }
             ?: error("找不到要更新的 mihomo 配置")
         val yaml = MihomoProfileImporter.download(existing.url)
-        validateImportedMihomo(yaml, mutableSnapshot.value.settings)
+        validateImportedMihomo(
+            yaml,
+            mutableSnapshot.value.settings.copy(dnsOverrideEnabled = false),
+        )
         val updated = existing.copy(
             sha256 = MihomoProfileImporter.sha256(yaml),
             updatedAt = System.currentTimeMillis(),

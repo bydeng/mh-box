@@ -60,10 +60,9 @@ private sealed interface ProxyListEntry {
 
     data class OptionRow(
         val group: ProxyGroupState,
-        val left: ProxyOptionState,
-        val right: ProxyOptionState?,
+        val option: ProxyOptionState,
     ) : ProxyListEntry {
-        override val key: String = "row:${group.name}:${left.name}"
+        override val key: String = "row:${group.name}:${option.name}"
     }
 }
 
@@ -94,12 +93,11 @@ fun RoutingScreen(
             val expanded = group.name == expandedGroupName
             add(ProxyListEntry.GroupHeader(group, expanded))
             if (expanded) {
-                group.options.chunked(2).forEach { pair ->
+                group.options.forEach { option ->
                     add(
                         ProxyListEntry.OptionRow(
                             group = group,
-                            left = pair[0],
-                            right = pair.getOrNull(1),
+                            option = option,
                         ),
                     )
                 }
@@ -185,17 +183,16 @@ fun RoutingScreen(
                         },
                         modifier = Modifier
                             .padding(horizontal = AppDimens.ScreenHorizontal)
-                            .padding(top = 8.dp),
+                            .padding(top = 4.dp),
                     )
 
                     is ProxyListEntry.OptionRow -> ProxyOptionRow(
                         group = entry.group,
-                        left = entry.left,
-                        right = entry.right,
+                        option = entry.option,
                         onSelectProxy = onSelectProxy,
                         modifier = Modifier
                             .padding(horizontal = AppDimens.ScreenHorizontal)
-                            .padding(top = 7.dp),
+                            .padding(top = 5.dp),
                     )
                 }
             }
@@ -256,54 +253,62 @@ private fun ProxyGroupHeader(
         tonalElevation = 0.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ProxyGroupIcon(
                 icon = group.icon,
-                modifier = Modifier.size(42.dp),
+                modifier = Modifier.size(34.dp),
             )
-            Text(
-                group.name,
+            Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 11.dp),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            ProxyTypeBadge(group.type)
-            Spacer(Modifier.width(7.dp))
-            Text(
-                group.selected.ifBlank { "自动选择" },
-                style = MaterialTheme.typography.labelMedium,
-                color = semantic.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.width(7.dp))
+                    .padding(horizontal = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    group.name,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.5.sp),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ProxyTypeBadge(group.type)
+                    Text(
+                        group.selected.ifBlank { "自动选择" },
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        color = semantic.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             Surface(
-                modifier = Modifier.size(30.dp),
+                modifier = Modifier.size(26.dp),
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         group.options.size.toString(),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold,
                     )
                 }
             }
-            Spacer(Modifier.width(9.dp))
+            Spacer(Modifier.width(7.dp))
             Icon(
                 painterResource(
                     if (expanded) R.drawable.ic_arrow_up else R.drawable.ic_arrow_down,
                 ),
                 contentDescription = if (expanded) "收起策略组" else "展开策略组",
-                modifier = Modifier.size(19.dp),
+                modifier = Modifier.size(17.dp),
                 tint = MaterialTheme.colorScheme.onSurface,
             )
         }
@@ -335,7 +340,7 @@ private fun ProxyGroupFallbackIcon(modifier: Modifier = Modifier) {
     Icon(
         painterResource(R.drawable.ic_page_routing),
         contentDescription = null,
-        modifier = modifier.padding(8.dp),
+        modifier = modifier.padding(6.dp),
         tint = MaterialTheme.colorScheme.primary,
     )
 }
@@ -363,32 +368,16 @@ private fun ProxyTypeBadge(type: String) {
 @Composable
 private fun ProxyOptionRow(
     group: ProxyGroupState,
-    left: ProxyOptionState,
-    right: ProxyOptionState?,
+    option: ProxyOptionState,
     onSelectProxy: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    ProxyOptionCard(
+        option = option,
+        selectable = group.selectable,
+        onClick = { onSelectProxy(group.name, option.name) },
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        ProxyOptionCard(
-            option = left,
-            selectable = group.selectable,
-            onClick = { onSelectProxy(group.name, left.name) },
-            modifier = Modifier.weight(1f),
-        )
-        if (right != null) {
-            ProxyOptionCard(
-                option = right,
-                selectable = group.selectable,
-                onClick = { onSelectProxy(group.name, right.name) },
-                modifier = Modifier.weight(1f),
-            )
-        } else {
-            Spacer(Modifier.weight(1f))
-        }
-    }
+    )
 }
 
 @Composable
@@ -401,7 +390,7 @@ private fun ProxyOptionCard(
     val semantic = AppSemanticColors
     Surface(
         modifier = modifier
-            .height(78.dp)
+            .height(62.dp)
             .clickable(
                 enabled = selectable && !option.selected,
                 onClick = onClick,
@@ -423,7 +412,7 @@ private fun ProxyOptionCard(
         tonalElevation = 0.dp,
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
@@ -433,7 +422,7 @@ private fun ProxyOptionCard(
                 Text(
                     option.name,
                     modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
                     color = if (option.selected) {
                         MaterialTheme.colorScheme.onPrimaryContainer
                     } else {
@@ -446,7 +435,7 @@ private fun ProxyOptionCard(
                 if (option.selected) {
                     Spacer(Modifier.width(5.dp))
                     Surface(
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
@@ -455,7 +444,7 @@ private fun ProxyOptionCard(
                             Icon(
                                 painterResource(R.drawable.ic_check),
                                 contentDescription = "当前选择",
-                                modifier = Modifier.size(13.dp),
+                                modifier = Modifier.size(11.dp),
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }

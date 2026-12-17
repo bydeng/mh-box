@@ -240,6 +240,12 @@ data class DnsOverrideSettings(
             }
             return result
         }
+        fun stringValues(value: String): List<String> =
+            value.split(',').map(String::trim).filter(String::isNotBlank)
+        val defaultDnsList = stringValues(defaultNameserver)
+        val proxyDnsList = stringValues(proxyServerNameserver).ifEmpty {
+            if (respectRules) defaultDnsList else emptyList()
+        }
         return JSONObject()
             .put(
                 "dns",
@@ -255,10 +261,10 @@ data class DnsOverrideSettings(
                     .put("use-hosts", useHosts)
                     .put("use-system-hosts", useSystemHosts)
                     .put("fake-ip-filter", list(fakeIpFilter))
-                    .put("default-nameserver", list(defaultNameserver))
+                    .put("default-nameserver", JSONArray(defaultDnsList))
                     .put("nameserver", list(nameserver))
                     .put("fallback", list(fallback))
-                    .put("proxy-server-nameserver", list(proxyServerNameserver))
+                    .put("proxy-server-nameserver", JSONArray(proxyDnsList))
                     .put("direct-nameserver", list(directNameserver))
                     .put("direct-nameserver-follow-policy", directNameserverFollowPolicy)
                     .put("nameserver-policy", mappings(nameserverPolicy, true))

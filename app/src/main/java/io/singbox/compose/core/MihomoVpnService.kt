@@ -359,12 +359,14 @@ class MihomoVpnService : VpnService() {
         try {
             if (settings.allowLan) {
                 ServerSocket().use { socket ->
-                    socket.reuseAddress = false
+                    // Match Go listener semantics. A just-closed mixed listener
+                    // can leave TIME_WAIT sockets that otherwise look occupied.
+                    socket.reuseAddress = true
                     socket.bind(InetSocketAddress(settings.proxyPort))
                 }
             } else {
                 ServerSocket().use { socket ->
-                    socket.reuseAddress = false
+                    socket.reuseAddress = true
                     socket.bind(
                         InetSocketAddress(
                             InetAddress.getByName(AppNetworking.MIXED_PROXY_HOST),
