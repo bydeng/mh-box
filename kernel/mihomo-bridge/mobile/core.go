@@ -311,6 +311,11 @@ func PrepareProfile(
 		if err = applyDnsOverride(root, dnsOverrideJSON, ipv6); err != nil {
 			return "", err
 		}
+		if vpnMode {
+			if effectiveDns, ok := root["dns"].(map[string]any); ok {
+				ensurePrivateDomainBypass(effectiveDns)
+			}
+		}
 	} else if originalDns != nil {
 		// nameserver-policy is an ordered map. Re-encoding through map[string]any
 		// would alphabetically reorder it, so restore the original YAML node and
@@ -318,6 +323,13 @@ func PrepareProfile(
 		setNodeScalar(originalDns, "ipv6", ipv6)
 		if !ipv6 {
 			deleteNodeMapping(originalDns, "fake-ip-range6")
+		}
+		if vpnMode {
+			ensurePrivateDomainBypassNode(originalDns)
+		}
+	} else {
+		if vpnMode {
+			ensurePrivateDomainBypass(dns)
 		}
 	}
 
@@ -345,6 +357,16 @@ func PrepareProfile(
 	tun["auto-route"] = false
 	tun["auto-redirect"] = false
 	tun["auto-detect-interface"] = false
+	routePlan, err := buildTunRoutePlan(root)
+	if err != nil {
+		return "", err
+	}
+	// Keep any profile-authored exclusions, then add the Android-owned
+	// private/reserved ranges while preserving configured FakeIP ranges.
+	tun["route-exclude-address"] = mergeTunExcludeAddresses(
+		tun["route-exclude-address"],
+		routePlan.exclude,
+	)
 	delete(tun, "include-package")
 	delete(tun, "exclude-package")
 	delete(tun, "include-android-user")
@@ -407,6 +429,72 @@ func applyDnsOverride(root map[string]any, rawJSON string, ipv6 bool) error {
 	}
 	root["hosts"] = payload.Hosts
 	return nil
+}
+
+func ensurePrivateDomainBypass(dns map[string]any) {
+	enhanced, _ := dns["enhanced-mode"].(string)
+	filterMode, _ := dns["fake-ip-filter-mode"].(string)
+	rule, ok := privateDomainBypassRule(enhanced, filterMode)
+	if !ok {
+		return
+	}
+	filters := stringList(dns["fake-ip-filter"])
+	for _, existing := range filters {
+		if strings.EqualFold(strings.TrimSpace(existing), rule) {
+			return
+		}
+	}
+	dns["fake-ip-filter"] = append(filters, rule)
+}
+
+func ensurePrivateDomainBypassNode(dns *yaml.Node) {
+	enhanced := ""
+	if node := mappingNodeValue(dns, "enhanced-mode"); node != nil {
+		enhanced = node.Value
+	}
+	filterMode := ""
+	if node := mappingNodeValue(dns, "fake-ip-filter-mode"); node != nil {
+		filterMode = node.Value
+	}
+	rule, ok := privateDomainBypassRule(enhanced, filterMode)
+	if !ok {
+		return
+	}
+	filters := mappingNodeValue(dns, "fake-ip-filter")
+	if filters == nil {
+		filters = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		setNodeValue(dns, "fake-ip-filter", filters)
+	}
+	if filters.Kind != yaml.SequenceNode {
+		// Let the pinned mihomo parser report the profile's invalid field type.
+		return
+	}
+	for _, item := range filters.Content {
+		if strings.EqualFold(strings.TrimSpace(item.Value), rule) {
+			return
+		}
+	}
+	filters.Content = append(filters.Content, &yaml.Node{
+		Kind:  yaml.ScalarNode,
+		Tag:   "!!str",
+		Value: rule,
+	})
+}
+
+func privateDomainBypassRule(enhancedMode string, filterMode string) (string, bool) {
+	if !strings.EqualFold(strings.TrimSpace(enhancedMode), "fake-ip") {
+		return "", false
+	}
+	switch strings.ToLower(strings.TrimSpace(filterMode)) {
+	case "", "blacklist":
+		return "geosite:private", true
+	case "rule":
+		return "GEOSITE,private,real-ip", true
+	default:
+		// Whitelist mode already resolves every unlisted domain without
+		// FakeIP, including private domains.
+		return "", false
+	}
 }
 
 func documentRoot(document *yaml.Node) *yaml.Node {

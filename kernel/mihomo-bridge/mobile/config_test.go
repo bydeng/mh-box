@@ -1,10 +1,12 @@
 package mobile
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/metacubex/mihomo/hub/executor"
+	"go.yaml.in/yaml/v3"
 )
 
 func TestPinnedMihomoAcceptsNativeConfigAndOfflineMrs(t *testing.T) {
@@ -123,6 +126,101 @@ tun:
 	}
 }
 
+func TestControllerExposesProxyProviderNodesOutsideTopLevelProxies(t *testing.T) {
+	mixedPort := freeLocalPort(t)
+	controllerPort := freeLocalPort(t)
+	home, err := os.MkdirTemp("", "sbc-mihomo-provider-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(home, "provider.yaml"), []byte(`proxies:
+  - {name: provider-node, type: socks5, server: example.com, port: 1080}
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := fmt.Sprintf(`mixed-port: %d
+allow-lan: false
+bind-address: 127.0.0.1
+mode: rule
+log-level: warning
+ipv6: false
+external-controller: 127.0.0.1:%d
+secret: provider-test
+proxies: []
+proxy-providers:
+  airport:
+    type: file
+    path: provider.yaml
+proxy-groups:
+  - {name: manual, type: select, use: [airport]}
+rules:
+  - MATCH,manual
+tun:
+  enable: false
+`, mixedPort, controllerPort)
+	if err = Start(config, home); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = Stop()
+		_ = os.RemoveAll(home)
+	})
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		request, _ := http.NewRequest(
+			"GET",
+			fmt.Sprintf("http://127.0.0.1:%d/version", controllerPort),
+			nil,
+		)
+		request.Header.Set("Authorization", "Bearer provider-test")
+		response, requestErr := http.DefaultClient.Do(request)
+		if requestErr == nil {
+			response.Body.Close()
+			if response.StatusCode == http.StatusOK {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("controller did not become ready: %v", requestErr)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	proxies := readControllerJSON(t, controllerPort, "provider-test", "/proxies")
+	if _, exists := proxies["proxies"].(map[string]any)["provider-node"]; exists {
+		t.Fatal("provider node unexpectedly appeared in top-level /proxies")
+	}
+	providers := readControllerJSON(t, controllerPort, "provider-test", "/providers/proxies")
+	provider := providers["providers"].(map[string]any)["airport"].(map[string]any)
+	nodes := provider["proxies"].([]any)
+	node := nodes[0].(map[string]any)
+	if node["name"] != "provider-node" || node["type"] != "Socks5" {
+		t.Fatalf("unexpected provider node payload: %#v", node)
+	}
+}
+
+func readControllerJSON(t *testing.T, port int, secret string, path string) map[string]any {
+	t.Helper()
+	request, err := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d%s", port, path), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer "+secret)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("controller %s returned %s", path, response.Status)
+	}
+	var payload map[string]any
+	if err = json.NewDecoder(response.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	return payload
+}
+
 func freeLocalPort(t *testing.T) int {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -189,6 +287,13 @@ iptables:
 func TestPrepareProfileDnsOverrideIsOptional(t *testing.T) {
 	home := t.TempDir()
 	copyTree(t, filepath.Join("..", "..", "..", "app", "src", "main", "assets", "rules"), home)
+	geoSite, err := os.ReadFile(filepath.Join("..", "..", "..", "app", "src", "main", "assets", "geodata", "GeoSite.dat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(home, "GeoSite.dat"), geoSite, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	imported := `proxies:
   - {name: upstream, type: socks5, server: example.com, port: 1080}
 proxy-groups:
@@ -242,6 +347,142 @@ dns:
 	}
 	if strings.Contains(overridden, "dns.example") {
 		t.Fatalf("built-in DNS override retained imported nameserver:\n%s", overridden)
+	}
+}
+
+func TestPrepareProfileKeepsPrivateNetworksAndDomainsOutsideProxy(t *testing.T) {
+	home := t.TempDir()
+	geoSite, err := os.ReadFile(filepath.Join("..", "..", "..", "app", "src", "main", "assets", "geodata", "GeoSite.dat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(home, "GeoSite.dat"), geoSite, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		mode string
+		rule string
+	}{
+		{"blacklist", "geosite:private"},
+		{"rule", "GEOSITE,private,real-ip"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			imported := fmt.Sprintf(`proxies:
+  - {name: upstream, type: socks5, server: example.com, port: 1080}
+proxy-groups:
+  - {name: manual, type: select, proxies: [upstream]}
+rules:
+  - MATCH,manual
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  fake-ip-filter-mode: %s
+  fake-ip-filter: ["DOMAIN-KEYWORD,time,real-ip"]
+  nameserver: [223.5.5.5]
+tun:
+  enable: true
+`, tc.mode)
+			normalized, err := PrepareProfile(
+				imported, home, 1, 2080, 19097, "secret", true, false, true,
+				false, "", "gvisor",
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var root map[string]any
+			if err = yaml.Unmarshal([]byte(normalized), &root); err != nil {
+				t.Fatal(err)
+			}
+			dns, _ := root["dns"].(map[string]any)
+			if !containsString(stringList(dns["fake-ip-filter"]), tc.rule) {
+				t.Fatalf("private domain bypass rule %q missing from %v", tc.rule, dns["fake-ip-filter"])
+			}
+			tun, _ := root["tun"].(map[string]any)
+			excluded := stringList(tun["route-exclude-address"])
+			for _, expected := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fe80::/10"} {
+				if !containsString(excluded, expected) {
+					t.Fatalf("TUN exclusion %q missing from %v", expected, excluded)
+				}
+			}
+		})
+	}
+}
+
+func TestPrepareProfileDnsOverrideAcceptsChinaGeoSiteInFakeIpFilter(t *testing.T) {
+	home := t.TempDir()
+	geoSite, err := os.ReadFile(filepath.Join("..", "..", "..", "app", "src", "main", "assets", "geodata", "GeoSite.dat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(home, "GeoSite.dat"), geoSite, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	imported := `proxies:
+  - {name: upstream, type: socks5, server: example.com, port: 1080}
+proxy-groups:
+  - {name: manual, type: select, proxies: [upstream]}
+rules:
+  - MATCH,manual
+`
+	overrideJSON := `{
+	  "dns": {
+	    "enable": true,
+	    "enhanced-mode": "fake-ip",
+	    "fake-ip-filter-mode": "blacklist",
+	    "fake-ip-filter": ["geosite:cn"],
+	    "fake-ip-range": "198.18.0.1/16",
+	    "nameserver": ["223.5.5.5"],
+	    "default-nameserver": ["223.5.5.5"]
+	  },
+	  "hosts": {}
+	}`
+	normalized, err := PrepareProfile(
+		imported, home, 1, 2080, 19097, "secret", true, false, false,
+		true, overrideJSON, "gvisor",
+	)
+	if err != nil {
+		t.Fatalf("pinned mihomo rejected geosite:cn FakeIP filter: %v", err)
+	}
+	if !strings.Contains(normalized, "geosite:cn") || !strings.Contains(normalized, "geosite:private") {
+		t.Fatalf("expected China and private GeoSite FakeIP bypasses:\n%s", normalized)
+	}
+}
+
+func TestTunRouteAddressesKeepsFakeIpAndExcludesPrivateNetworks(t *testing.T) {
+	config := `ipv6: true
+dns:
+  enable: true
+  ipv6: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-range6: fdfe:dcba:9876::1/64
+`
+	encoded, err := TunRouteAddresses(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var routes struct {
+		Inet4 []string `json:"inet4"`
+		Inet6 []string `json:"inet6"`
+	}
+	if err = json.Unmarshal([]byte(encoded), &routes); err != nil {
+		t.Fatal(err)
+	}
+	if !routeSetContains(t, routes.Inet4, "198.18.0.1") {
+		t.Fatalf("IPv4 capture routes %v do not preserve the FakeIP range", routes.Inet4)
+	}
+	for _, excluded := range []string{"10.0.0.1", "172.16.0.1", "192.168.1.1"} {
+		if routeSetContains(t, routes.Inet4, excluded) {
+			t.Fatalf("IPv4 capture routes unexpectedly include private %s: %v", excluded, routes.Inet4)
+		}
+	}
+	if !routeSetContains(t, routes.Inet6, "fdfe:dcba:9876::1234") {
+		t.Fatalf("IPv6 capture routes %v do not preserve FakeIP range", routes.Inet6)
+	}
+	for _, excluded := range []string{"fc00::1", "fe80::1", "ff02::1"} {
+		if routeSetContains(t, routes.Inet6, excluded) {
+			t.Fatalf("IPv6 capture routes unexpectedly include private %s: %v", excluded, routes.Inet6)
+		}
 	}
 }
 
@@ -363,4 +604,28 @@ func copyTree(t *testing.T, source string, dest string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func containsString(values []string, wanted string) bool {
+	for _, value := range values {
+		if value == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+func routeSetContains(t *testing.T, routes []string, address string) bool {
+	t.Helper()
+	ip := netip.MustParseAddr(address)
+	for _, raw := range routes {
+		prefix, err := netip.ParsePrefix(raw)
+		if err != nil {
+			t.Fatalf("invalid generated route %q: %v", raw, err)
+		}
+		if prefix.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }

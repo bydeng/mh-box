@@ -256,8 +256,17 @@ class MihomoVpnService : VpnService() {
                 stack = stack,
             )
             checkProxyPortAvailable(settings)
+            val tunRoutes = if (vpnMode) {
+                TunRouteTable.parse(MihomoNative.tunRouteAddresses(normalized))
+            } else {
+                null
+            }
             if (vpnMode) {
-                tunInterface = establishTun(settings, nodeName)
+                tunInterface = establishTun(
+                    settings = settings,
+                    nodeName = nodeName,
+                    routes = checkNotNull(tunRoutes),
+                )
             }
             var pendingEngineFd = 0
             try {
@@ -323,6 +332,7 @@ class MihomoVpnService : VpnService() {
     private fun establishTun(
         settings: AppSettings,
         nodeName: String,
+        routes: TunRouteTable,
     ): ParcelFileDescriptor {
         require(
             settings.appProxyMode != AppProxyMode.INCLUDE || settings.appPackages.isNotEmpty(),
@@ -336,8 +346,14 @@ class MihomoVpnService : VpnService() {
             // routing, preventing Android from sending it around the VPN.
             .addAddress("fdfe:dcba:9876::1", 126)
             .addDnsServer("172.19.0.2")
-            .addRoute("0.0.0.0", 0)
-            .addRoute("::", 0)
+            .apply {
+                // Install the complement of private/reserved ranges instead
+                // of a blind default route. This works on Android 8+ and
+                // keeps LAN, loopback and carrier-private traffic outside
+                // the VPN while retaining configured FakeIP ranges.
+                routes.ipv4.forEach { addRoute(it.address, it.prefixLength) }
+                routes.ipv6.forEach { addRoute(it.address, it.prefixLength) }
+            }
 
         when (settings.appProxyMode) {
             AppProxyMode.INCLUDE -> {
@@ -464,7 +480,8 @@ class MihomoVpnService : VpnService() {
 
     private fun refreshProxyGroups() {
         val root = JSONObject(controllerRequest("GET", "/proxies"))
-        ProxyGroupsBus.update(ProxyGroupsParser.parse(root, proxyGroupOrder))
+        val providers = JSONObject(controllerRequest("GET", "/providers/proxies"))
+        ProxyGroupsBus.update(ProxyGroupsParser.parse(root, proxyGroupOrder, providers))
     }
 
     private suspend fun selectProxy(group: String, proxy: String) {
@@ -489,7 +506,8 @@ class MihomoVpnService : VpnService() {
             val members = ProxyGroupsBus.state.value.groups
                 .firstOrNull { it.name == group }
                 ?.options
-                ?.map { it.name }
+                ?.distinctBy { it.name }
+                ?.map { it.name to it.providerName }
                 ?.distinct()
                 .orEmpty()
             require(members.isNotEmpty()) { "策略组没有可测速节点" }
@@ -501,7 +519,10 @@ class MihomoVpnService : VpnService() {
                             // Stagger only the first request; retries release
                             // their semaphore slot like Clash Verge Rev.
                             if (index > 0) delay(Random.nextLong(MAX_DELAY_STAGGER_MS))
-                            measureProxyDelay(member)
+                            measureProxyDelay(
+                                proxy = member.first,
+                                providerName = member.second,
+                            )
                         }
                     }
                 }.awaitAll()
@@ -512,17 +533,22 @@ class MihomoVpnService : VpnService() {
         }
     }
 
-    private suspend fun measureProxyDelay(proxy: String) {
+    private suspend fun measureProxyDelay(
+        proxy: String,
+        providerName: String? = null,
+    ) {
         val startedAt = System.nanoTime()
         var measured = false
         repeat(2) { attempt ->
             try {
-                val encodedProxy = URLEncoder.encode(proxy, StandardCharsets.UTF_8.name())
-                    .replace("+", "%20")
-                val encodedUrl = URLEncoder.encode(LATENCY_TEST_URL, StandardCharsets.UTF_8.name())
                 val body = controllerRequest(
                     method = "GET",
-                    path = "/proxies/$encodedProxy/delay?url=$encodedUrl&timeout=$DEFAULT_DELAY_TIMEOUT_MS",
+                    path = proxyDelayPath(
+                        proxy = proxy,
+                        providerName = providerName,
+                        testUrl = LATENCY_TEST_URL,
+                        timeoutMs = DEFAULT_DELAY_TIMEOUT_MS,
+                    ),
                     readTimeoutMs = CONTROLLER_DELAY_READ_TIMEOUT_MS,
                 )
                 val delay = JSONObject(body).optInt("delay", 0)
@@ -846,5 +872,22 @@ class MihomoVpnService : VpnService() {
         const val MIN_DELAY_DISPLAY_MS = 500L
         const val CONTROLLER_DELAY_READ_TIMEOUT_MS = 12_000
         const val ACTIVE_PROFILE_PREFIX = "@mihomo-profile:"
+    }
+}
+
+internal fun proxyDelayPath(
+    proxy: String,
+    providerName: String?,
+    testUrl: String,
+    timeoutMs: Int,
+): String {
+    fun encode(value: String): String =
+        URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
+
+    val query = "url=${encode(testUrl)}&timeout=$timeoutMs"
+    return if (providerName.isNullOrBlank()) {
+        "/proxies/${encode(proxy)}/delay?$query"
+    } else {
+        "/providers/proxies/${encode(providerName)}/${encode(proxy)}/healthcheck?$query"
     }
 }

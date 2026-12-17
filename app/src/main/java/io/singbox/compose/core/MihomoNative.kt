@@ -72,6 +72,12 @@ internal object MihomoNative {
 
     fun proxyGroupOrder(): String = invoke("proxyGroupOrder", emptyArray()) as String
 
+    fun tunRouteAddresses(config: String): String = invoke(
+        "tunRouteAddresses",
+        arrayOf(String::class.java),
+        config,
+    ) as String
+
     fun version(): String = invoke("version", emptyArray()) as String
 
     private fun invoke(

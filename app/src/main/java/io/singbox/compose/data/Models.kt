@@ -165,6 +165,10 @@ object DnsDefaults {
     const val POLICY_VERSION = 2
 }
 
+private const val LEGACY_FAKE_IP_FILTER =
+    "*.lan, *.local, *.arpa, time.*.com, ntp.*.com, +.market.xiaomi.com, localhost.ptlogin2.qq.com, *.msftncsi.com, www.msftconnecttest.com"
+private const val DEFAULT_FAKE_IP_FILTER = "geosite:cn, $LEGACY_FAKE_IP_FILTER"
+
 /**
  * Clash Verge Rev DNS override form. String fields intentionally retain the
  * same comma/semicolon input format used by Verge, then convert to native
@@ -180,7 +184,7 @@ data class DnsOverrideSettings(
     val respectRules: Boolean = false,
     val useHosts: Boolean = false,
     val useSystemHosts: Boolean = false,
-    val fakeIpFilter: String = "*.lan, *.local, *.arpa, time.*.com, ntp.*.com, +.market.xiaomi.com, localhost.ptlogin2.qq.com, *.msftncsi.com, www.msftconnecttest.com",
+    val fakeIpFilter: String = DEFAULT_FAKE_IP_FILTER,
     val defaultNameserver: String = "system, 223.6.6.6, 8.8.8.8, 2400:3200::1, 2001:4860:4860::8888",
     val nameserver: String = "8.8.8.8, https://doh.pub/dns-query, https://dns.alidns.com/dns-query",
     val fallback: String = "",
@@ -294,6 +298,7 @@ data class DnsOverrideSettings(
         fun fromJson(value: JSONObject?): DnsOverrideSettings {
             val defaults = DnsOverrideSettings()
             if (value == null) return defaults
+            val storedFakeIpFilter = value.optString("fakeIpFilter", defaults.fakeIpFilter)
             return DnsOverrideSettings(
                 listen = value.optString("listen", defaults.listen),
                 enhancedMode = value.optString("enhancedMode", defaults.enhancedMode),
@@ -304,7 +309,14 @@ data class DnsOverrideSettings(
                 respectRules = value.optBoolean("respectRules", defaults.respectRules),
                 useHosts = value.optBoolean("useHosts", defaults.useHosts),
                 useSystemHosts = value.optBoolean("useSystemHosts", defaults.useSystemHosts),
-                fakeIpFilter = value.optString("fakeIpFilter", defaults.fakeIpFilter),
+                // Existing installs persisted the previous default verbatim.
+                // Upgrade only that canonical value; custom user lists remain
+                // authoritative and are never rewritten.
+                fakeIpFilter = if (storedFakeIpFilter.trim() == LEGACY_FAKE_IP_FILTER) {
+                    defaults.fakeIpFilter
+                } else {
+                    storedFakeIpFilter
+                },
                 defaultNameserver = value.optString("defaultNameserver", defaults.defaultNameserver),
                 nameserver = value.optString("nameserver", defaults.nameserver),
                 fallback = value.optString("fallback", defaults.fallback),

@@ -14,6 +14,7 @@ enum class ProxyDelayStatus {
 data class ProxyOptionState(
     val name: String,
     val type: String,
+    val providerName: String? = null,
     val delayMs: Int? = null,
     val alive: Boolean = true,
     val selected: Boolean = false,
@@ -65,30 +66,68 @@ internal object ProxyGroupsParser {
     fun parse(
         root: JSONObject,
         preferredOrder: List<String> = emptyList(),
+        providersRoot: JSONObject? = null,
     ): List<ProxyGroupState> {
         val proxies = root.optJSONObject("proxies") ?: JSONObject()
         data class Status(
             val type: String,
             val delay: Int?,
             val alive: Boolean,
+            val lastDelay: Int?,
+            val providerName: String?,
         )
 
-        val statuses = linkedMapOf<String, Status>()
-        val keys = proxies.keys()
-        while (keys.hasNext()) {
-            val name = keys.next()
-            val value = proxies.optJSONObject(name) ?: continue
+        fun statusOf(value: JSONObject, providerName: String? = null): Status {
             val history = value.optJSONArray("history")
             val last = if (history != null && history.length() > 0) {
                 history.optJSONObject(history.length() - 1)
             } else {
                 null
             }
-            statuses[name] = Status(
+            val rawDelay = last?.optInt("delay", 0)
+            return Status(
                 type = value.optString("type", "Proxy"),
-                delay = last?.optInt("delay", 0)?.takeIf { it > 0 },
+                delay = rawDelay?.takeIf { it > 0 },
                 alive = value.optBoolean("alive", true),
+                lastDelay = rawDelay,
+                providerName = providerName,
             )
+        }
+
+        val statuses = linkedMapOf<String, Status>()
+        val keys = proxies.keys()
+        while (keys.hasNext()) {
+            val name = keys.next()
+            val value = proxies.optJSONObject(name) ?: continue
+            statuses[name] = statusOf(value)
+        }
+
+        // Proxy-provider nodes are group members in /proxies but aren't keys
+        // in that top-level map. Their real type/history and provider name are
+        // exposed separately by /providers/proxies. Without this merge the UI
+        // can only guess "Proxy", and /proxies/{name}/delay returns 404.
+        val providerStatuses = linkedMapOf<String, Status>()
+        val providerNames = linkedMapOf<String, String>()
+        val providers = providersRoot?.optJSONObject("providers")
+        if (providers != null) {
+            val providerKeys = providers.keys()
+            while (providerKeys.hasNext()) {
+                val providerName = providerKeys.next()
+                val provider = providers.optJSONObject(providerName) ?: continue
+                val members = provider.optJSONArray("proxies") ?: continue
+                for (index in 0 until members.length()) {
+                    val member = members.optJSONObject(index) ?: continue
+                    val memberName = member.optString("name")
+                    if (memberName.isBlank() ||
+                        statuses.containsKey(memberName) ||
+                        providerStatuses.containsKey(memberName)
+                    ) {
+                        continue
+                    }
+                    providerStatuses[memberName] = statusOf(member, providerName)
+                    providerNames[memberName] = providerName
+                }
+            }
         }
 
         val groups = mutableListOf<ProxyGroupState>()
@@ -104,13 +143,8 @@ internal object ProxyGroupsParser {
                 for (index in 0 until all.length()) {
                     val optionName = all.optString(index).takeIf(String::isNotBlank)
                         ?: continue
-                    val status = statuses[optionName]
-                    val history = proxies.optJSONObject(optionName)?.optJSONArray("history")
-                    val lastDelay = if (history != null && history.length() > 0) {
-                        history.optJSONObject(history.length() - 1)?.optInt("delay", 0) ?: 0
-                    } else {
-                        null
-                    }
+                    val status = statuses[optionName] ?: providerStatuses[optionName]
+                    val lastDelay = status?.lastDelay
                     val delayStatus = when {
                         lastDelay == null -> ProxyDelayStatus.UNTESTED
                         lastDelay > 100_000 -> ProxyDelayStatus.ERROR
@@ -121,6 +155,7 @@ internal object ProxyGroupsParser {
                         ProxyOptionState(
                             name = optionName,
                             type = status?.type ?: "Proxy",
+                            providerName = status?.providerName ?: providerNames[optionName],
                             delayMs = status?.delay,
                             alive = status?.alive ?: true,
                             selected = optionName == selected,

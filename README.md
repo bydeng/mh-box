@@ -54,7 +54,7 @@ Android 生命周期内安全运行，会明确拒绝，而不是悄悄删除。
 - `gomobile`：Sagernet `v0.2.0-beta.2`（Go 1.27 构建所需）
 - NDK：`27.2.12479018`
 - `app/libs/mihomo-mobile.aar` SHA-256：
-  `9e002e43e8f0b4c776f6bf81c38b2652872f5f9471aab032de854a014142b3f8`
+  `71af28e284997b3e97039b470c9c418dfb9cb4fe1d9453f716f1ba20f950b72f`
 - 许可证：GPLv3，完整文本见 `THIRD_PARTY_NOTICES/mihomo-LICENSE.txt`
 
 从固定 Go 模块校验和重新生成 AAR：
