@@ -43,7 +43,9 @@ jobs:
           go-version: "1.27.5"
           cache-dependency-path: kernel/mihomo-bridge/go.sum
 
-      - name: Build pinned mihomo bridge
+      - name: Resolve latest official mihomo and build bridge
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           ndk_home="$(find "$ANDROID_SDK_ROOT/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
@@ -54,6 +56,14 @@ jobs:
           export ANDROID_NDK_HOME="$ndk_home"
           bash scripts/build-mihomo-bridge.sh
           sha256sum app/libs/mihomo-mobile.aar | awk '{print $1}' > app/libs/kernel-sha256.txt
+          kernel_version="$(tr -d '\r\n' < app/libs/kernel-version.txt)"
+          kernel_commit="$(tr -d '\r\n' < app/libs/kernel-commit.txt)"
+          {
+            echo "### mihomo kernel"
+            echo
+            echo "- Version: \`v${kernel_version}\`"
+            echo "- Commit: \`${kernel_commit}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare release signing key
         if: env.MHBOX_SIGNING_KEYSTORE_BASE64 != '' && env.MHBOX_SIGNING_PASSWORD != ''
@@ -111,7 +121,7 @@ jobs:
             exit 0
           fi
           COMMIT_MESSAGE="$(git log -1 --pretty=%B)"
-          RELEASE_NOTES="$(printf '## 更新内容\n\n%s\n\n## 构建信息\n\n- 版本：%s\n- 提交：`%s`\n' "$COMMIT_MESSAGE" "$MHBOX_VERSION_NAME" "${GITHUB_SHA::7}")"
+          RELEASE_NOTES="$(printf '## 更新内容\n\n%s\n\n## 构建信息\n\n- 版本：%s\n- 提交：`%s`\n- mihomo：`v%s` (`%s`)\n' "$COMMIT_MESSAGE" "$MHBOX_VERSION_NAME" "${GITHUB_SHA::7}" "$MIHOMO_VERSION" "$MIHOMO_COMMIT")"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release edit "$RELEASE_TAG" \
               --title "mh-box $MHBOX_VERSION_NAME" \

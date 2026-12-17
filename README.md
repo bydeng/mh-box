@@ -45,8 +45,12 @@ Android 生命周期内安全运行，会明确拒绝，而不是悄悄删除。
 
 ## 内核与桥接
 
-- mihomo `v1.19.35`
-- 提交 `af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0`
+- 每次 GitHub Actions 构建都查询 `MetaCubeX/mihomo` 官方最新稳定
+  Release，使用其标签和提交更新 Go 模块并重新构建桥接库；解析、版本校验或
+  编译失败时构建直接失败，不会回退到旧内核
+- 仓库内当前 AAR 快照为 mihomo `v1.19.35`，提交
+  `af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0`；实际 APK 的版本、提交和
+  SHA-256 会在每次构建时写入应用构建信息和 GitHub Release 说明
 - 构建标签 `with_gvisor,cmfa`；`cmfa` 使用 Android 外部 TUN 文件描述符路径
 - 桥接方式：`gomobile bind` 生成 JNI/Java AAR，Go 侧调用官方
   `executor.ParseWithBytes` / `hub.ApplyConfig`，不维护第二套代理实现
@@ -57,7 +61,7 @@ Android 生命周期内安全运行，会明确拒绝，而不是悄悄删除。
   `71af28e284997b3e97039b470c9c418dfb9cb4fe1d9453f716f1ba20f950b72f`
 - 许可证：GPLv3，完整文本见 `THIRD_PARTY_NOTICES/mihomo-LICENSE.txt`
 
-从固定 Go 模块校验和重新生成 AAR：
+解析官方最新稳定版并从源码重新生成 AAR：
 
 ```bash
 ANDROID_NDK_HOME=/path/to/ndk/27.2.12479018 scripts/build-mihomo-bridge.sh
@@ -95,5 +99,5 @@ go test -tags 'with_gvisor,cmfa' ./mobile
 
 测试覆盖原生代理字段、配置引用、离线 `.mrs` 加载、缺失策略拒绝、受管路径、
 Android 接管字段、DNS 覆写开关及 IPv6 防旁路。GitHub Actions 在组装 APK 前
-从固定源码重建 `mihomo-mobile.aar`，不下载第三方预编译内核，也不自动追随
-mihomo 上游分支。
+解析官方最新稳定 Release，从对应源码重建 `mihomo-mobile.aar`，不下载第三方
+预编译内核。
