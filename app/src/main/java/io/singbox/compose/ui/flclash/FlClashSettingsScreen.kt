@@ -171,6 +171,7 @@ internal fun FlClashSettingsScreen(
                         TunImplementation.GVISOR -> "gVisor"
                         TunImplementation.SYSTEM -> "System"
                         TunImplementation.MIXED -> "Mixed"
+                        TunImplementation.MIPS -> "MIPS"
                     },
                     onClick = { dialog = FlClashSettingsDialog.TUN },
                 )
@@ -442,6 +443,11 @@ internal fun FlClashSettingsScreen(
                     TunImplementation.MIXED,
                     "Mixed",
                     "混合系统与用户态处理，在性能和兼容性之间折中。",
+                ),
+                FlClashChoice(
+                    TunImplementation.MIPS,
+                    "MIPS",
+                    "基于 mipstack 的轻量用户态网络栈，资源占用更低。",
                 ),
             ),
             onDismiss = { dialog = null },

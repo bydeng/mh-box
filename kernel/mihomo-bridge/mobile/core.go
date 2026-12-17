@@ -140,7 +140,7 @@ func PrepareProfile(
 	if secret == "" {
 		return "", errors.New("controller secret must not be empty")
 	}
-	if stack != "gvisor" && stack != "system" && stack != "mixed" {
+	if stack != "gvisor" && stack != "system" && stack != "mixed" && stack != "mips" {
 		return "", fmt.Errorf("unsupported TUN stack %q", stack)
 	}
 	var root map[string]any

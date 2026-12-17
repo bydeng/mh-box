@@ -117,6 +117,20 @@ class MihomoVpnService : VpnService() {
             ServiceController.ACTION_TEST_LATENCY -> startLatencyTest()
             ServiceController.ACTION_CLOSE_CONNECTIONS -> closeAllConnections()
             ServiceController.ACTION_CLEAR_CACHE -> handleClearCache(intent)
+            ServiceController.ACTION_REFRESH_PROXY_GROUPS -> {
+                if (!coreStarted || stopping.get()) {
+                    ProxyGroupsBus.clear()
+                } else {
+                    scope.launch { refreshProxyGroupsWithFeedback() }
+                }
+            }
+            ServiceController.ACTION_SELECT_PROXY -> {
+                val group = intent.getStringExtra(ServiceController.EXTRA_PROXY_GROUP).orEmpty()
+                val proxy = intent.getStringExtra(ServiceController.EXTRA_PROXY_NAME).orEmpty()
+                if (coreStarted && group.isNotBlank() && proxy.isNotBlank()) {
+                    scope.launch { selectProxy(group, proxy) }
+                }
+            }
             null -> repository.loadActiveService()?.let { active ->
                 val restored = if (active.externalMihomo &&
                     active.config.startsWith(ACTIVE_PROFILE_PREFIX)
@@ -203,6 +217,7 @@ class MihomoVpnService : VpnService() {
                 TunImplementation.GVISOR -> "gvisor"
                 TunImplementation.SYSTEM -> "system"
                 TunImplementation.MIXED -> "mixed"
+                TunImplementation.MIPS -> "mips"
             }
             val vpnMode = settings.runtimeMode == RuntimeMode.VPN
             require(externalMihomo) {
@@ -414,6 +429,39 @@ class MihomoVpnService : VpnService() {
         previousConnections.clear()
         previousConnections.putAll(current)
         ConnectionsBus.update(connectionEvents.snapshot())
+        runCatching { refreshProxyGroups() }
+            .onFailure { Log.w(TAG, "proxy group refresh failed: ${it.message}") }
+    }
+
+    private fun refreshProxyGroupsWithFeedback() {
+        ProxyGroupsBus.loading()
+        runCatching { refreshProxyGroups() }
+            .onFailure {
+                ProxyGroupsBus.failure(
+                    it.message?.takeIf(String::isNotBlank) ?: "代理组刷新失败",
+                )
+            }
+    }
+
+    private fun refreshProxyGroups() {
+        val root = JSONObject(controllerRequest("GET", "/proxies"))
+        ProxyGroupsBus.update(ProxyGroupsParser.parse(root))
+    }
+
+    private suspend fun selectProxy(group: String, proxy: String) {
+        ProxyGroupsBus.loading()
+        runCatching {
+            val encodedGroup = URLEncoder.encode(group, StandardCharsets.UTF_8.name())
+                .replace("+", "%20")
+            controllerRequest(
+                method = "PUT",
+                path = "/proxies/$encodedGroup",
+                body = JSONObject().put("name", proxy).toString(),
+            )
+            refreshProxyGroups()
+        }.onFailure {
+            ProxyGroupsBus.failure(it.message?.takeIf(String::isNotBlank) ?: "切换节点失败")
+        }
     }
 
     private fun connectionInfo(item: JSONObject, id: String): ConnectionInfo {
@@ -457,7 +505,11 @@ class MihomoVpnService : VpnService() {
         )
     }
 
-    private fun controllerRequest(method: String, path: String): String {
+    private fun controllerRequest(
+        method: String,
+        path: String,
+        body: String? = null,
+    ): String {
         val connection = URL("http://127.0.0.1:$controllerPort$path")
             .openConnection() as HttpURLConnection
         connection.requestMethod = method
@@ -466,6 +518,13 @@ class MihomoVpnService : VpnService() {
         connection.setRequestProperty("Authorization", "Bearer $controllerSecret")
         connection.setRequestProperty("Accept", "application/json")
         try {
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                connection.outputStream.use { output ->
+                    output.write(body.toByteArray(StandardCharsets.UTF_8))
+                }
+            }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.use { input ->
@@ -626,6 +685,7 @@ class MihomoVpnService : VpnService() {
         previousConnections.clear()
         connectionEvents.clear()
         ConnectionsBus.clear()
+        ProxyGroupsBus.clear()
         ConnectionStateBus.updateTraffic(TrafficSnapshot())
     }
 

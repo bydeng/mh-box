@@ -156,6 +156,7 @@ enum class TunImplementation {
     GVISOR,
     SYSTEM,
     MIXED,
+    MIPS,
 }
 
 object DnsDefaults {

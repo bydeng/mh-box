@@ -284,6 +284,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     io.singbox.compose.data.TunImplementation.GVISOR -> "gvisor"
                     io.singbox.compose.data.TunImplementation.SYSTEM -> "system"
                     io.singbox.compose.data.TunImplementation.MIXED -> "mixed"
+                    io.singbox.compose.data.TunImplementation.MIPS -> "mips"
                 },
             )
         }

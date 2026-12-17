@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -84,9 +85,9 @@ private enum class AppTab(
     @DrawableRes val iconRes: Int,
 ) {
     HOME("首页", R.drawable.ic_nav_home),
-    NODES("节点", R.drawable.ic_nav_nodes),
+    NODES("配置", R.drawable.ic_nav_nodes),
     CONNECTIONS("连接", R.drawable.ic_nav_connections),
-    ROUTING("分流", R.drawable.ic_nav_routing),
+    ROUTING("代理", R.drawable.ic_nav_routing),
     SETTINGS("设置", R.drawable.ic_nav_settings),
 }
 
@@ -99,6 +100,7 @@ fun SingBoxApp(
     onOpenNodesHandled: () -> Unit,
 ) {
     var tab by remember { mutableStateOf(AppTab.HOME) }
+    var fullConfigImportRequest by remember { mutableIntStateOf(0) }
     val tabHistory = remember { mutableStateListOf<AppTab>() }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -207,16 +209,13 @@ fun SingBoxApp(
                         AppTab.NODES -> NodesScreen(
                             snapshot = snapshot,
                             externalProfiles = {
-                                ExternalMihomoProfilesCard(snapshot, actions)
+                                ExternalMihomoProfilesCard(
+                                    snapshot = snapshot,
+                                    actions = actions,
+                                    openImportRequest = fullConfigImportRequest,
+                                )
                             },
-                            onSelect = actions.onSelectProfile,
-                            onDelete = actions.onDeleteProfile,
-                            onLatencies = actions.onLatencies,
-                            onFavorite = actions.onFavorite,
-                            onSort = actions.onNodeSort,
-                            onImport = actions.onImport,
-                            onUpdateSubscription = actions.onUpdateSubscription,
-                            onRequestLatencyTest = actions.onRequestLatencyTest,
+                            onOpenExternalImport = { fullConfigImportRequest++ },
                         )
                         AppTab.CONNECTIONS -> ConnectionsScreen(
                             connection = connection,
@@ -225,17 +224,12 @@ fun SingBoxApp(
                         )
                         AppTab.ROUTING -> RoutingScreen(
                             snapshot = snapshot,
-                            onMode = actions.onRoutingMode,
-                            onBypassLan = actions.onBypassLan,
-                            onBlockQuic = actions.onBlockQuic,
-                            onBlockAds = actions.onBlockAds,
-                            onGooglePlay = actions.onGooglePlay,
-                            onChinaDomains = actions.onChinaDomains,
-                            onChinaIp = actions.onChinaIp,
-                            onAddCustomRule = actions.onAddCustomRule,
-                            onUpdateCustomRules = actions.onUpdateCustomRules,
-                            onDeleteCustomRule = actions.onDeleteCustomRule,
-                            onToggleCustomRule = actions.onToggleCustomRule,
+                            onSelectProxy = { group, proxy ->
+                                ServiceController.selectProxy(context, group, proxy)
+                            },
+                            onRefresh = {
+                                ServiceController.refreshProxyGroups(context)
+                            },
                         )
                         AppTab.SETTINGS -> SettingsScreen(
                             snapshot = snapshot,

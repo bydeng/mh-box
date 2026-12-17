@@ -284,6 +284,7 @@ internal object MihomoConfigGenerator {
                         TunImplementation.GVISOR -> "gvisor"
                         TunImplementation.SYSTEM -> "system"
                         TunImplementation.MIXED -> "mixed"
+                        TunImplementation.MIPS -> "mips"
                     }
                     "auto-route" to false
                     "auto-detect-interface" to false

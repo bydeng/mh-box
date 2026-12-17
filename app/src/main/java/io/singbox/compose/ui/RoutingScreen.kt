@@ -1,10 +1,6 @@
 package io.singbox.compose.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -13,1016 +9,471 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.singbox.compose.R
-import io.singbox.compose.data.CustomRouteRule
-import io.singbox.compose.data.ProxyProfile
-import io.singbox.compose.data.RouteTargetResolver
-import io.singbox.compose.data.RuleDownloader
-import io.singbox.compose.data.RoutingMode
+import io.singbox.compose.core.ConnectionStateBus
+import io.singbox.compose.core.ProxyGroupState
+import io.singbox.compose.core.ProxyGroupsBus
+import io.singbox.compose.core.ProxyOptionState
+import io.singbox.compose.core.VpnStatus
 import io.singbox.compose.data.UiSnapshot
-import kotlinx.coroutines.launch
 
-private data class RuleEditorRequest(
-    val existing: CustomRouteRule?,
-)
-
-private data class RuleVisualStyle(
-    val background: Color,
-    val tint: Color,
-    val iconRes: Int,
-)
-
-private data class TargetNodeGroup(
-    val id: String,
-    val name: String,
-    val iconRes: Int,
-    val profiles: List<ProxyProfile>,
-)
-
+/**
+ * Controller-backed policy-group browser inspired by Clash Verge Rev's proxy
+ * page. The groups and selections come from the running imported profile.
+ */
 @Composable
 fun RoutingScreen(
     snapshot: UiSnapshot,
-    onMode: (RoutingMode) -> Unit,
-    onBypassLan: (Boolean) -> Unit,
-    onBlockQuic: (Boolean) -> Unit,
-    onBlockAds: (Boolean) -> Unit,
-    onGooglePlay: (Boolean) -> Unit,
-    onChinaDomains: (Boolean) -> Unit,
-    onChinaIp: (Boolean) -> Unit,
-    onAddCustomRule: (CustomRouteRule) -> Unit,
-    onUpdateCustomRules: (List<CustomRouteRule>) -> Unit,
-    onDeleteCustomRule: (String) -> Unit,
-    onToggleCustomRule: (String, Boolean) -> Unit,
+    onSelectProxy: (group: String, proxy: String) -> Unit,
+    onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val routing = snapshot.routing
-    var editorRequest by remember { mutableStateOf<RuleEditorRequest?>(null) }
-    var updatingRules by remember { mutableStateOf(false) }
-    var updateMessage by remember { mutableStateOf("") }
-    var updateSucceeded by remember { mutableStateOf(true) }
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val semantic = AppSemanticColors
-
-    editorRequest?.let { request ->
-        CustomRuleEditorPage(
-            snapshot = snapshot,
-            existing = request.existing,
-            onBack = { editorRequest = null },
-            onSaved = { rule ->
-                if (request.existing == null) {
-                    onAddCustomRule(rule)
-                } else {
-                    onUpdateCustomRules(listOf(rule))
-                }
-                editorRequest = null
-            },
-            onDelete = request.existing?.let { rule ->
-                {
-                    onDeleteCustomRule(rule.id)
-                    editorRequest = null
-                }
-            },
-        )
-        return
-    }
-
-    fun updateAllRules() {
-        if (updatingRules) return
-        scope.launch {
-            updatingRules = true
-            updateSucceeded = true
-            val rules = snapshot.customRules
-            val updated = mutableListOf<CustomRouteRule>()
-            var failures = 0
-            var firstError = ""
-            rules.forEachIndexed { index, rule ->
-                updateMessage = "正在更新 ${index + 1}/${rules.size}"
-                runCatching {
-                    RuleDownloader.update(context, rule)
-                }.onSuccess {
-                    updated += it
-                }.onFailure {
-                    failures++
-                    if (firstError.isBlank()) firstError = it.message.orEmpty()
-                }
-            }
-            onUpdateCustomRules(updated)
-            updateSucceeded = failures == 0
-            updateMessage = if (failures == 0) {
-                "已更新 ${updated.size} 条规则"
-            } else {
-                "成功 ${updated.size} 条，失败 $failures 条${
-                    firstError.takeIf(String::isNotBlank)?.let { "：$it" }.orEmpty()
-                }"
-            }
-            updatingRules = false
+    val groupsState by ProxyGroupsBus.state.collectAsStateWithLifecycle()
+    val connection by ConnectionStateBus.state.collectAsStateWithLifecycle()
+    var selectedGroupName by rememberSaveable { mutableStateOf<String?>(null) }
+    val groups = groupsState.groups
+    LaunchedEffect(groups.map { it.name }) {
+        if (groups.isNotEmpty() && groups.none { it.name == selectedGroupName }) {
+            selectedGroupName = groups.first().name
         }
     }
+    val selectedGroup = groups.firstOrNull { it.name == selectedGroupName }
+        ?: groups.firstOrNull()
 
-    Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = AppDimens.ScreenHorizontal)
-            .padding(bottom = 26.dp),
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 26.dp),
     ) {
-        Spacer(Modifier.height(9.dp))
-        ScreenHeader(
-            title = "分流",
-            iconRes = R.drawable.ic_page_routing,
-            subtitle = "规则与策略",
-            actions = {
-                HeaderCapsuleButton(
-                    text = "更新规则",
-                    onClick = ::updateAllRules,
-                    enabled = !updatingRules,
-                    iconRes = R.drawable.ic_sync,
-                )
-            },
-        )
-        Spacer(Modifier.height(12.dp))
-        RoutingModeCard(routing.mode, onMode)
-        Spacer(Modifier.height(13.dp))
-        SectionLabel(
-            "默认策略",
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-        Spacer(Modifier.height(6.dp))
-        GroupedCard {
-            CompactSettingRow(
-                iconRes = R.drawable.ic_direct,
-                iconTint = semantic.sage,
-                title = "局域网与本地域名直连",
-                trailing = {
-                    MorandiSwitch(
-                        checked = routing.bypassLan,
-                        onCheckedChange = onBypassLan,
-                    )
-                },
-            )
-            CompactDivider()
-            CompactSettingRow(
-                iconRes = R.drawable.ic_block,
-                iconTint = semantic.rose,
-                title = "仅拦截 YouTube QUIC",
-                trailing = {
-                    MorandiSwitch(
-                        checked = routing.blockQuic,
-                        onCheckedChange = onBlockQuic,
-                        enabled = routing.mode == RoutingMode.RULES,
-                    )
-                },
-            )
-            CompactDivider()
-            CompactSettingRow(
-                iconRes = R.drawable.ic_ads,
-                iconTint = semantic.rose,
-                title = "广告与跟踪",
-                trailing = {
-                    MorandiSwitch(
-                        checked = routing.blockAds,
-                        onCheckedChange = onBlockAds,
-                        enabled = routing.mode == RoutingMode.RULES,
-                    )
-                },
-            )
-            CompactDivider()
-            CompactSettingRow(
-                iconRes = R.drawable.ic_play,
-                iconTint = semantic.blue,
-                title = "Google Play 代理",
-                trailing = {
-                    MorandiSwitch(
-                        checked = routing.googlePlay,
-                        onCheckedChange = onGooglePlay,
-                        enabled = routing.mode == RoutingMode.RULES,
-                    )
-                },
-            )
-            CompactDivider()
-            CompactSettingRow(
-                iconRes = R.drawable.ic_globe,
-                iconTint = semantic.sand,
-                title = "中国域名直连",
-                trailing = {
-                    MorandiSwitch(
-                        checked = routing.chinaDomains,
-                        onCheckedChange = onChinaDomains,
-                        enabled = routing.mode == RoutingMode.RULES,
-                    )
-                },
-            )
-            CompactDivider()
-            CompactSettingRow(
-                iconRes = R.drawable.ic_ip,
-                iconTint = semantic.sand,
-                title = "中国 IP 直连",
-                trailing = {
-                    MorandiSwitch(
-                        checked = routing.chinaIp,
-                        onCheckedChange = onChinaIp,
-                        enabled = routing.mode == RoutingMode.RULES,
-                    )
-                },
-            )
-        }
-        Spacer(Modifier.height(13.dp))
-        SectionLabel(
-            "自定义规则",
-            modifier = Modifier.padding(horizontal = 4.dp),
-            trailing = {
-                HeaderCapsuleButton(
-                    text = "新建",
-                    onClick = { editorRequest = RuleEditorRequest(null) },
-                    iconRes = R.drawable.ic_add,
-                )
-            },
-        )
-        if (updateMessage.isNotBlank()) {
-            Text(
-                updateMessage,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                color = if (updatingRules || updateSucceeded) semantic.muted else semantic.rose,
-            )
-        }
-        if (routing.mode != RoutingMode.RULES && snapshot.customRules.isNotEmpty()) {
-            Text(
-                "自定义规则仅在“规则分流”模式下生效",
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = semantic.sand,
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        if (snapshot.customRules.isEmpty()) {
-            GroupedCard {
-                Text(
-                    "暂无自定义规则",
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 15.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = semantic.subtle,
-                )
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(AppDimens.ListSpacing)) {
-                snapshot.customRules.forEach { rule ->
-                    CustomRuleCard(
-                        rule = rule,
-                        target = RouteTargetResolver.targetLabel(
-                            rule,
-                            snapshot.profiles,
-                            snapshot.selectedProfile,
-                        ).withoutNodeFlagEmoji(),
-                        enabled = routing.mode == RoutingMode.RULES,
-                        onClick = { editorRequest = RuleEditorRequest(rule) },
-                        onToggle = { onToggleCustomRule(rule.id, it) },
-                    )
-                }
-            }
-        }
-    }
-
-}
-
-@Composable
-private fun CustomRuleCard(
-    rule: CustomRouteRule,
-    target: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    onToggle: (Boolean) -> Unit,
-) {
-    val semantic = AppSemanticColors
-    val dark = LocalIsDarkTheme.current
-    val lower = "${rule.id} ${rule.name}".lowercase()
-    val style = ruleVisualStyle(lower, semantic)
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .alpha(if (rule.enabled && enabled) 1f else 0.55f),
-        shape = RoundedCornerShape(AppDimens.CardCorner),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            1.dp,
-            semantic.line.copy(alpha = if (dark) 0.68f else 0.58f),
-        ),
-        shadowElevation = 2.dp,
-        tonalElevation = 0.dp,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(horizontal = 6.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            MiniBadge(
-                tint = style.tint,
-                background = style.background,
-                iconRes = style.iconRes,
-                size = 32.dp,
-                corner = 11.dp,
-            )
-            Text(
-                rule.name,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 9.dp, end = 6.dp),
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = AppTextSizes.ItemTitle,
-                    lineHeight = AppTextSizes.ItemTitleLine,
-                ),
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            RuleNodeCapsule(
-                text = target,
-                tint = style.tint,
-                background = style.background,
-            )
-            Spacer(Modifier.size(6.dp))
-            MorandiSwitch(
-                checked = rule.enabled,
-                onCheckedChange = onToggle,
-                enabled = enabled,
-            )
-        }
-    }
-}
-
-@Composable
-private fun RuleNodeCapsule(
-    text: String,
-    tint: Color,
-    background: Color,
-) {
-    Surface(
-        modifier = Modifier.widthIn(max = 112.dp),
-        shape = RoundedCornerShape(50),
-        color = background,
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.42f)),
-        tonalElevation = 0.dp,
-    ) {
-        Row(
-            modifier = Modifier
-                .height(25.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(5.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(tint),
-            )
-            Spacer(Modifier.size(4.dp))
-            Text(
-                text,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 9.5.sp,
-                    lineHeight = 12.sp,
-                    letterSpacing = 0.sp,
-                ),
-                color = tint,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-private fun ruleVisualStyle(
-    key: String,
-    semantic: SemanticColors,
-): RuleVisualStyle {
-    val isAiCategory =
-        Regex("(^|[^a-z0-9])ai([^a-z0-9]|$)").containsMatchIn(key)
-    return when {
-        "youtube" in key -> RuleVisualStyle(
-            semantic.roseSoft,
-            semantic.rose,
-            R.drawable.ic_play,
-        )
-        "telegram" in key -> RuleVisualStyle(
-            semantic.blueSoft,
-            semantic.blue,
-            R.drawable.ic_service_telegram,
-        )
-        "google" in key -> RuleVisualStyle(
-            semantic.sandSoft,
-            semantic.sand,
-            R.drawable.ic_service_google,
-        )
-        "github" in key -> RuleVisualStyle(
-            semantic.line.copy(alpha = 0.28f),
-            semantic.warmGray,
-            R.drawable.ic_service_github,
-        )
-        "onedrive" in key -> RuleVisualStyle(
-            semantic.blueSoft,
-            semantic.blue,
-            R.drawable.ic_service_onedrive,
-        )
-        "microsoft" in key || "微软" in key -> RuleVisualStyle(
-            semantic.sageSoft,
-            semantic.sage,
-            R.drawable.ic_service_microsoft,
-        )
-        "apple" in key || "苹果" in key -> RuleVisualStyle(
-            semantic.roseSoft,
-            semantic.rose,
-            R.drawable.ic_service_apple,
-        )
-        "steam" in key -> RuleVisualStyle(
-            semantic.blueSoft,
-            semantic.blue,
-            R.drawable.ic_service_steam,
-        )
-        isAiCategory -> RuleVisualStyle(
-            semantic.blueSoft,
-            semantic.blue,
-            R.drawable.ic_rocket,
-        )
-        else -> RuleVisualStyle(
-            semantic.sageSoft,
-            semantic.sage,
-            R.drawable.ic_rule_default,
-        )
-    }
-}
-
-@Composable
-private fun CustomRuleEditorPage(
-    snapshot: UiSnapshot,
-    existing: CustomRouteRule?,
-    onBack: () -> Unit,
-    onSaved: (CustomRouteRule) -> Unit,
-    onDelete: (() -> Unit)?,
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var name by remember(existing?.id) {
-        mutableStateOf(existing?.name.orEmpty())
-    }
-    var sourceUrl by remember(existing?.id) {
-        mutableStateOf(existing?.sourceUrl.orEmpty())
-    }
-    var selectedNodeId by remember(existing?.id) {
-        mutableStateOf(
-            existing?.targetProfileId?.takeIf { targetId ->
-                snapshot.profiles.any { it.id == targetId }
-            },
-        )
-    }
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var showHelp by remember { mutableStateOf(false) }
-    val normalizedName = name.trim()
-    val normalizedUrl = sourceUrl.trim()
-    val sourceChanged = existing != null && normalizedUrl != existing.sourceUrl.trim()
-    val valid = normalizedName.isNotBlank() &&
-        normalizedUrl.startsWith("https://", ignoreCase = true) &&
-        !loading
-
-    fun save() {
-        if (!valid) return
-        scope.launch {
-            loading = true
-            error = null
-            runCatching {
-                if (existing == null) {
-                    RuleDownloader.download(
-                        context = context,
-                        name = normalizedName,
-                        sourceUrl = normalizedUrl,
-                        targetProfileId = selectedNodeId,
-                    )
-                } else {
-                    val updated = existing.copy(
-                        name = normalizedName,
-                        sourceUrl = normalizedUrl,
-                        targetProfileId = selectedNodeId,
-                    )
-                    if (sourceChanged) {
-                        RuleDownloader.update(context, updated)
+        item(key = "proxy-header") {
+            Column(
+                modifier = Modifier.padding(horizontal = AppDimens.ScreenHorizontal),
+            ) {
+                Spacer(Modifier.height(9.dp))
+                ScreenHeader(
+                    title = "代理",
+                    iconRes = R.drawable.ic_page_routing,
+                    subtitle = if (groups.isEmpty()) {
+                        "策略组与节点"
                     } else {
-                        updated
-                    }
-                }
-            }.onSuccess(onSaved).onFailure {
-                error = it.message ?: "规则保存失败"
-            }
-            loading = false
-        }
-    }
-
-    BackHandler {
-        if (!loading) onBack()
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = AppDimens.ScreenHorizontal)
-            .padding(bottom = 28.dp),
-    ) {
-        Spacer(Modifier.height(9.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth().height(42.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SoftIconButton(
-                onClick = { if (!loading) onBack() },
-                iconRes = R.drawable.ic_arrow_back,
-                contentDescription = "返回分流",
-            )
-            Text(
-                if (existing == null) "新建规则" else "编辑规则",
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 10.dp),
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontSize = 24.sp,
-                    lineHeight = 30.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.3).sp,
-                ),
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            HeaderCapsuleButton(
-                text = "说明",
-                onClick = { showHelp = true },
-            )
-            if (existing != null && onDelete != null) {
-                Spacer(Modifier.size(5.dp))
-                HeaderIconButton(
-                    onClick = onDelete,
-                    iconRes = R.drawable.ic_delete,
-                    contentDescription = "删除规则",
-                    enabled = !loading,
-                    destructive = true,
-                )
-            }
-            Spacer(Modifier.size(5.dp))
-            HeaderCapsuleButton(
-                text = when {
-                    loading -> "正在保存"
-                    existing == null -> "下载并添加"
-                    sourceChanged -> "保存并更新"
-                    else -> "保存修改"
-                },
-                onClick = ::save,
-                enabled = valid,
-                primary = true,
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-        SectionLabel("规则信息", modifier = Modifier.padding(horizontal = 4.dp))
-        Spacer(Modifier.height(6.dp))
-        OutlinedTextField(
-            value = name,
-            onValueChange = {
-                name = it
-                error = null
-            },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("规则名称") },
-            placeholder = { Text("例如 Netflix-US") },
-            singleLine = true,
-            shape = RoundedCornerShape(AppDimens.CardCorner),
-        )
-        Spacer(Modifier.height(9.dp))
-        OutlinedTextField(
-            value = sourceUrl,
-            onValueChange = {
-                sourceUrl = it
-                error = null
-            },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("规则地址") },
-            placeholder = { Text("https://…/rule.srs") },
-            singleLine = true,
-            shape = RoundedCornerShape(AppDimens.CardCorner),
-        )
-        Spacer(Modifier.height(13.dp))
-        SectionLabel("目标节点", modifier = Modifier.padding(horizontal = 4.dp))
-        Spacer(Modifier.height(6.dp))
-        TargetNodePicker(
-            snapshot = snapshot,
-            selectedNodeId = selectedNodeId,
-            onSelect = { selectedNodeId = it },
-        )
-        error?.let {
-            Text(
-                it,
-                modifier = Modifier.padding(start = 4.dp, top = 9.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = AppSemanticColors.rose,
-            )
-        }
-    }
-    if (showHelp) {
-        UnifiedDialog(
-            title = "规则编辑说明",
-            onDismissRequest = { showHelp = false },
-            confirmText = "知道了",
-            onConfirm = { showHelp = false },
-        ) {
-            Text(
-                "保存时会下载并校验规则文件；修改规则地址后会重新下载并替换旧规则。" +
-                    "目标节点可选择跟随主节点，也可以固定到具体节点。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = AppSemanticColors.muted,
-            )
-        }
-    }
-}
-
-@Composable
-private fun TargetNodePicker(
-    snapshot: UiSnapshot,
-    selectedNodeId: String?,
-    onSelect: (String?) -> Unit,
-) {
-    val sortedProfiles = remember(snapshot.profiles, snapshot.settings.nodeSortOrder) {
-        sortNodeProfiles(snapshot.profiles, snapshot.settings.nodeSortOrder)
-    }
-    val groups = remember(snapshot.subscriptions, sortedProfiles) {
-        buildList {
-            val subscriptionIds = snapshot.subscriptions.mapTo(mutableSetOf()) { it.id }
-            if (sortedProfiles.isNotEmpty()) {
-                add(
-                    TargetNodeGroup(
-                        id = "__target_all__",
-                        name = "全部节点",
-                        iconRes = R.drawable.ic_nav_nodes,
-                        profiles = sortedProfiles,
-                    ),
-                )
-            }
-            snapshot.subscriptions
-                .sortedByDescending { it.updatedAt }
-                .forEach { subscription ->
-                    val profiles = sortedProfiles.filter {
-                        it.subscriptionId == subscription.id
-                    }
-                    if (profiles.isNotEmpty()) {
-                        add(
-                            TargetNodeGroup(
-                                id = subscription.id,
-                                name = subscription.name,
-                                iconRes = R.drawable.ic_airport,
-                                profiles = profiles,
-                            ),
+                        "${groups.size} 个策略组 · ${snapshot.selectedMihomoProfile?.name.orEmpty()}"
+                    },
+                    actions = {
+                        HeaderCapsuleButton(
+                            text = "刷新",
+                            onClick = onRefresh,
+                            enabled = connection.status == VpnStatus.CONNECTED &&
+                                !groupsState.loading,
+                            iconRes = R.drawable.ic_sync,
                         )
-                    }
+                    },
+                )
+                if (groupsState.loading) {
+                    Spacer(Modifier.height(10.dp))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
-            val localProfiles = sortedProfiles.filter { profile ->
-                profile.subscriptionId == null || profile.subscriptionId !in subscriptionIds
+                if (groupsState.error.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    ProxyMessageCard(
+                        message = groupsState.error,
+                        isError = true,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
             }
-            if (localProfiles.isNotEmpty()) {
-                add(
-                    TargetNodeGroup(
-                        id = "__target_local__",
-                        name = "本地节点",
-                        iconRes = R.drawable.ic_nav_nodes,
-                        profiles = localProfiles,
+        }
+
+        if (groups.isEmpty()) {
+            item(key = "proxy-empty") {
+                Box(
+                    modifier = Modifier.padding(horizontal = AppDimens.ScreenHorizontal),
+                ) {
+                    ProxyMessageCard(
+                        message = if (connection.status == VpnStatus.CONNECTED) {
+                            "正在读取导入配置的代理组…"
+                        } else {
+                            "连接后显示导入配置中的策略组和节点。可在“配置”页管理完整 mihomo 配置。"
+                        },
+                        isError = false,
+                    )
+                }
+            }
+            return@LazyColumn
+        }
+
+        item(key = "proxy-groups") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = AppDimens.ScreenHorizontal),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                groups.forEach { group ->
+                    ProxyGroupTab(
+                        group = group,
+                        active = group.name == selectedGroup?.name,
+                        onClick = { selectedGroupName = group.name },
+                    )
+                }
+            }
+        }
+
+        if (selectedGroup != null) {
+            item(key = "proxy-current-${selectedGroup.name}") {
+                Column(
+                    modifier = Modifier.padding(
+                        start = AppDimens.ScreenHorizontal,
+                        end = AppDimens.ScreenHorizontal,
+                        top = 12.dp,
+                        bottom = 7.dp,
                     ),
-                )
-            }
-        }
-    }
-    var selectedGroupId by remember { mutableStateOf("__target_all__") }
-    val activeGroup = groups.firstOrNull { it.id == selectedGroupId } ?: groups.firstOrNull()
-    val activeProfiles = activeGroup?.profiles.orEmpty()
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            groups.forEach { group ->
-                SubscriptionChip(
-                    iconRes = group.iconRes,
-                    text = "${group.name} ${group.profiles.size}",
-                    selected = group.id == activeGroup?.id,
-                    onClick = { selectedGroupId = group.id },
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(360.dp),
-            verticalArrangement = Arrangement.spacedBy(AppDimens.ListSpacing),
-            contentPadding = PaddingValues(vertical = 2.dp),
-        ) {
-            item(key = "automatic") {
-                TargetAutoRow(
-                    selected = selectedNodeId == null,
-                    onClick = { onSelect(null) },
-                )
-            }
-            items(
-                items = activeProfiles,
-                key = { profile -> "target-${profile.id}" },
-            ) { profile ->
-                TargetProfileRow(
-                    profile = profile,
-                    selected = selectedNodeId == profile.id,
-                    onClick = { onSelect(profile.id) },
-                )
-            }
-            if (activeProfiles.isEmpty()) {
-                item(key = "empty") {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(AppDimens.CardCorner),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            1.dp,
-                            AppSemanticColors.line.copy(
-                                alpha = if (LocalIsDarkTheme.current) 0.68f else 0.58f,
-                            ),
-                        ),
-                        shadowElevation = 2.dp,
-                        tonalElevation = 0.dp,
+                ) {
+                    ProxyGroupSummary(selectedGroup)
+                    Spacer(Modifier.height(7.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "还没有可选择的目标节点",
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
-                            style = MaterialTheme.typography.bodyMedium,
+                            "${selectedGroup.options.size} 个节点",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelLarge,
                             color = AppSemanticColors.muted,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            if (selectedGroup.selectable) "点击切换" else "自动选择",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AppSemanticColors.subtle,
                         )
                     }
                 }
             }
+
+            items(
+                items = selectedGroup.options,
+                key = { option -> "${selectedGroup.name}:${option.name}" },
+            ) { option ->
+                ProxyOptionCard(
+                    option = option,
+                    enabled = selectedGroup.selectable && !option.selected,
+                    onClick = { onSelectProxy(selectedGroup.name, option.name) },
+                    modifier = Modifier
+                        .padding(horizontal = AppDimens.ScreenHorizontal)
+                        .padding(bottom = 7.dp),
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun TargetAutoRow(
-    selected: Boolean,
-    onClick: () -> Unit,
+private fun ProxyMessageCard(
+    message: String,
+    isError: Boolean,
 ) {
     val semantic = AppSemanticColors
-    val dark = LocalIsDarkTheme.current
-    val selectedBorder = semantic.sage
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AppDimens.CardCorner),
-        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp),
+        color = if (isError) {
+            semantic.rose.copy(alpha = 0.09f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
         border = BorderStroke(
-            AppDimens.BorderWidth,
-            if (selected) selectedBorder else semantic.cardBorder(dark),
+            1.dp,
+            if (isError) semantic.rose.copy(alpha = 0.35f) else semantic.line,
         ),
-        shadowElevation = AppDimens.CardElevation,
-        tonalElevation = 0.dp,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            MiniBadge(
-                tint = semantic.sage,
-                background = semantic.sageSoft,
-                iconRes = R.drawable.ic_nav_nodes,
-                size = 31.dp,
-                corner = 10.dp,
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 8.dp),
-            ) {
-                Text(
-                    "跟随主节点",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = AppTextSizes.ItemTitle,
-                        lineHeight = AppTextSizes.ItemTitleLine,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "随软件当前默认节点自动切换",
-                    modifier = Modifier.padding(top = 1.dp),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = AppTextSizes.ItemMeta,
-                        lineHeight = AppTextSizes.ItemMetaLine,
-                    ),
-                    color = semantic.muted,
-                    letterSpacing = 0.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            TargetCheck(selected)
-        }
-    }
-}
-
-@Composable
-private fun TargetProfileRow(
-    profile: ProxyProfile,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val semantic = AppSemanticColors
-    val dark = LocalIsDarkTheme.current
-    val selectedBorder = semantic.sage
-    val latency = profile.latencyMs
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AppDimens.CardCorner),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            AppDimens.BorderWidth,
-            if (selected) selectedBorder else semantic.cardBorder(dark),
-        ),
-        shadowElevation = AppDimens.CardElevation,
-        tonalElevation = 0.dp,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RegionBadge(
-                name = profile.name,
-                size = 31.dp,
-                corner = 10.dp,
-                fontSize = 12.sp,
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 8.dp),
-            ) {
-                Text(
-                    profile.compactDisplayName(),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = AppTextSizes.ItemTitle,
-                        lineHeight = AppTextSizes.ItemTitleLine,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    profile.type.label,
-                    modifier = Modifier.padding(top = 1.dp),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = AppTextSizes.ItemMeta,
-                        lineHeight = AppTextSizes.ItemMetaLine,
-                    ),
-                    color = semantic.muted,
-                    letterSpacing = 0.sp,
-                    maxLines = 1,
-                )
-            }
-            if (selected) {
-                TargetCheck(true)
-                if (latency != null) Spacer(Modifier.size(4.dp))
-            }
-            if (latency != null) {
-                Text(
-                    "$latency ms",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontSize = 11.5.sp,
-                        lineHeight = 15.sp,
-                    ),
-                    color = latencyColor(latency),
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun TargetCheck(selected: Boolean) {
-    if (!selected) return
-    val background = AppSemanticColors.accentStrong
-    val foreground = AppSemanticColors.onAccentStrong
-    Box(
-        modifier = Modifier
-            .size(17.dp)
-            .clip(RoundedCornerShape(50))
-            .background(background),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painterResource(R.drawable.ic_check),
-            contentDescription = "已选择",
-            tint = foreground,
-            modifier = Modifier.size(10.dp),
+        Text(
+            message,
+            modifier = Modifier.padding(horizontal = 15.dp, vertical = 14.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (isError) semantic.rose else semantic.muted,
         )
     }
 }
 
 @Composable
-private fun RoutingModeCard(mode: RoutingMode, onMode: (RoutingMode) -> Unit) {
-    val modes = listOf(
-        Triple(RoutingMode.RULES, "规则分流", "智能"),
-        Triple(RoutingMode.GLOBAL, "全局代理", "全部代理"),
-        Triple(RoutingMode.DIRECT, "直接连接", "不使用代理"),
-    )
+private fun ProxyGroupTab(
+    group: ProxyGroupState,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
     val semantic = AppSemanticColors
-    val deep = semantic.accentStrong
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(19.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-        border = BorderStroke(1.dp, AppSemanticColors.line.copy(alpha = 0.85f)),
+        modifier = Modifier
+            .width(168.dp)
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(15.dp),
+        color = if (active) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        border = BorderStroke(
+            1.dp,
+            if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else semantic.line,
+        ),
         tonalElevation = 0.dp,
     ) {
-        Row(
-            modifier = Modifier.padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        Column(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            modes.forEach { (value, title, _) ->
-                val selected = mode == value
-                val container by animateColorAsState(
-                    if (selected) deep else Color.Transparent,
-                    animationSpec = tween(180),
-                    label = "routing mode container",
+            Text(
+                group.name,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (active) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                group.type,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (active) {
+                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.74f)
+                } else {
+                    semantic.muted
+                },
+            )
+            Text(
+                group.selected.ifBlank { "自动" },
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                color = if (active) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    semantic.sage
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProxyGroupSummary(group: ProxyGroupState) {
+    val semantic = AppSemanticColors
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, semantic.line),
+        tonalElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 15.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    group.name,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                val textColor by animateColorAsState(
-                    if (selected) semantic.onAccentStrong else semantic.muted,
-                    animationSpec = tween(180),
-                    label = "routing mode text",
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp)
-                        .clip(RoundedCornerShape(AppDimens.CardCorner))
-                        .background(container)
-                        .clickable { onMode(value) },
-                    contentAlignment = Alignment.Center,
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = semantic.blue.copy(alpha = 0.12f),
                 ) {
                     Text(
-                        title,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = textColor,
+                        group.type,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = semantic.blue,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "当前选择",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = semantic.muted,
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    group.selected.ifBlank { "自动选择" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = semantic.sage,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun ProxyOptionCard(
+    option: ProxyOptionState,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val semantic = AppSemanticColors
+    val delayColor = when {
+        !option.alive || option.delayMs == null -> semantic.subtle
+        option.delayMs <= 150 -> semantic.sage
+        option.delayMs <= 300 -> semantic.sand
+        else -> semantic.rose
+    }
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = if (option.selected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        border = BorderStroke(
+            if (option.selected) 1.5.dp else 1.dp,
+            if (option.selected) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+            } else {
+                semantic.line
+            },
+        ),
+        tonalElevation = 0.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                modifier = Modifier.size(35.dp),
+                shape = CircleShape,
+                color = if (option.selected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                } else {
+                    semantic.blue.copy(alpha = 0.10f)
+                },
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painterResource(R.drawable.ic_nav_nodes),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = if (option.selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            semantic.blue
+                        },
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    option.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (option.selected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    option.type,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (option.selected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                    } else {
+                        semantic.muted
+                    },
+                    maxLines = 1,
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = delayColor.copy(alpha = 0.12f),
+            ) {
+                Text(
+                    proxyDelayLabel(option),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = delayColor,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (option.selected) {
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    modifier = Modifier.size(22.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painterResource(R.drawable.ic_check),
+                            contentDescription = "当前选择",
+                            modifier = Modifier.size(13.dp),
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun proxyDelayLabel(option: ProxyOptionState): String {
+    if (!option.alive) return "不可用"
+    val delay = option.delayMs ?: return "未测速"
+    return "${delay}ms"
 }

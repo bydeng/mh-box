@@ -241,6 +241,26 @@ func TestPrepareProfileAcceptsReviewedRuleAnchorMetadata(t *testing.T) {
 	}
 }
 
+func TestPrepareProfileAcceptsMipsTunStack(t *testing.T) {
+	content := `proxies:
+  - {name: fixture, type: socks5, server: example.com, port: 1080}
+proxy-groups:
+  - {name: proxy, type: select, proxies: [fixture]}
+rules:
+  - MATCH,proxy
+`
+	normalized, err := PrepareProfile(
+		content, t.TempDir(), 1, 2080, 19097, "secret", true, false, false,
+		false, "", "", "mips",
+	)
+	if err != nil {
+		t.Fatalf("mips TUN stack was rejected: %v", err)
+	}
+	if !strings.Contains(normalized, "stack: mips") {
+		t.Fatalf("normalized profile did not preserve mips stack:\n%s", normalized)
+	}
+}
+
 func TestPinnedMihomoRejectsUnknownReference(t *testing.T) {
 	home := t.TempDir()
 	content, err := os.ReadFile(filepath.Join("..", "testdata", "invalid-reference.yaml"))

@@ -280,6 +280,7 @@ fun SettingsScreen(
                     TunImplementation.GVISOR -> "gVisor"
                     TunImplementation.SYSTEM -> "System"
                     TunImplementation.MIXED -> "Mixed"
+                    TunImplementation.MIPS -> "MIPS"
                 },
                 onClick = { showTun = true },
             )
@@ -2419,6 +2420,11 @@ private fun TunModeDialog(
                 TunImplementation.MIXED,
                 "Mixed",
                 "混合系统与用户态处理，在性能和兼容性之间折中。",
+            ),
+            Choice(
+                TunImplementation.MIPS,
+                "MIPS",
+                "基于 mipstack 的轻量用户态网络栈，资源占用更低。",
             ),
         ),
         onDismiss = onDismiss,

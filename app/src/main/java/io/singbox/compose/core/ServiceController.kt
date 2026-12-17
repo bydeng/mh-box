@@ -13,6 +13,8 @@ object ServiceController {
     const val ACTION_TRAFFIC_FOREGROUND = "io.singbox.compose.action.TRAFFIC_FOREGROUND"
     const val ACTION_CLOSE_CONNECTIONS = "io.singbox.compose.action.CLOSE_CONNECTIONS"
     const val ACTION_CLEAR_CACHE = "io.singbox.compose.action.CLEAR_CACHE"
+    const val ACTION_REFRESH_PROXY_GROUPS = "io.singbox.compose.action.REFRESH_PROXY_GROUPS"
+    const val ACTION_SELECT_PROXY = "io.singbox.compose.action.SELECT_PROXY"
     const val ACTION_STOP = "io.singbox.compose.action.STOP"
     const val EXTRA_CONFIG = "config"
     const val EXTRA_NODE_NAME = "node_name"
@@ -20,6 +22,8 @@ object ServiceController {
     const val EXTRA_OPEN_NODES = "open_nodes"
     const val EXTRA_INTERNAL_START_TOKEN = "internal_start_token"
     const val EXTRA_RESULT_RECEIVER = "result_receiver"
+    const val EXTRA_PROXY_GROUP = "proxy_group"
+    const val EXTRA_PROXY_NAME = "proxy_name"
     const val EXTRA_CACHE_FILES_REMOVED = "cache_files_removed"
     const val EXTRA_CACHE_BYTES_FREED = "cache_bytes_freed"
     const val EXTRA_CACHE_ERROR = "cache_error"
@@ -91,6 +95,22 @@ object ServiceController {
                     .putExtra("foreground", foreground),
             )
         }
+    }
+
+    fun refreshProxyGroups(context: Context) {
+        context.startService(
+            Intent(context, MihomoVpnService::class.java)
+                .setAction(ACTION_REFRESH_PROXY_GROUPS),
+        )
+    }
+
+    fun selectProxy(context: Context, group: String, proxy: String) {
+        context.startService(
+            Intent(context, MihomoVpnService::class.java)
+                .setAction(ACTION_SELECT_PROXY)
+                .putExtra(EXTRA_PROXY_GROUP, group)
+                .putExtra(EXTRA_PROXY_NAME, proxy),
+        )
     }
 
     fun openAppIntent(context: Context): Intent =
