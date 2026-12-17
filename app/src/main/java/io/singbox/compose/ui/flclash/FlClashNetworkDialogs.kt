@@ -543,7 +543,7 @@ internal fun FlClashKernelDialog(
     }
 
     FlClashDialog(
-        title = "官方 sing-box 内核",
+        title = "mihomo 内核",
         onDismissRequest = onDismiss,
         confirmText = when {
             checking -> "检测中"

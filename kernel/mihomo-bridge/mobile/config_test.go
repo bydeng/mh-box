@@ -1,0 +1,258 @@
+package mobile
+
+import (
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestPinnedMihomoAcceptsNativeConfigAndOfflineMrs(t *testing.T) {
+	home := t.TempDir()
+	copyTree(t, filepath.Join("..", "..", "..", "app", "src", "main", "assets", "rules"), home)
+	content, err := os.ReadFile(filepath.Join("..", "testdata", "valid-native.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = parse(string(content), home); err != nil {
+		t.Fatalf("pinned mihomo rejected native config or offline MRS: %v", err)
+	}
+}
+
+func TestEngineStartsServesControllerAndStops(t *testing.T) {
+	mixedPort := freeLocalPort(t)
+	controllerPort := freeLocalPort(t)
+	config := fmt.Sprintf(`mixed-port: %d
+allow-lan: false
+bind-address: 127.0.0.1
+mode: rule
+log-level: warning
+ipv6: false
+external-controller: 127.0.0.1:%d
+secret: lifecycle-test
+proxies:
+  - {name: unused, type: socks5, server: example.com, port: 1080}
+proxy-groups:
+  - {name: proxy, type: select, proxies: [unused]}
+rules:
+  - MATCH,DIRECT
+tun:
+  enable: false
+`, mixedPort, controllerPort)
+	// mihomo's process-wide cache singleton intentionally stays open across
+	// service lifecycles, as it does on Android. Use an OS temp directory
+	// without testing.TempDir's strict-at-exit deletion assertion.
+	home, err := os.MkdirTemp("", "sbc-mihomo-lifecycle-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Start(config, home); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = Stop()
+		_ = os.RemoveAll(home)
+	})
+	if !IsRunning() {
+		t.Fatal("engine reported not running after Start")
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		request, _ := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d/version", controllerPort), nil)
+		request.Header.Set("Authorization", "Bearer lifecycle-test")
+		response, requestErr := http.DefaultClient.Do(request)
+		if requestErr == nil {
+			response.Body.Close()
+			if response.StatusCode == http.StatusOK {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("controller did not become ready: %v", requestErr)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	if err := Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if IsRunning() {
+		t.Fatal("engine reported running after Stop")
+	}
+	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", mixedPort))
+	if err != nil {
+		t.Fatalf("mixed listener was not released by Stop: %v", err)
+	}
+	listener.Close()
+	if err := Start(config, home); err != nil {
+		t.Fatalf("engine could not start again after Stop: %v", err)
+	}
+	if err := Stop(); err != nil {
+		t.Fatalf("second Stop failed: %v", err)
+	}
+}
+
+func freeLocalPort(t *testing.T) int {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	return listener.Addr().(*net.TCPAddr).Port
+}
+
+func TestPrepareProfileOverridesAndroidOwnedSettings(t *testing.T) {
+	home := t.TempDir()
+	imported := `mixed-port: 7890
+port: 7891
+allow-lan: true
+external-controller: 0.0.0.0:9090
+secret: user-secret
+ipv6: true
+external-ui: public
+proxies:
+  - {name: local, type: socks5, server: example.com, port: 1080}
+proxy-groups:
+  - {name: proxy, type: select, proxies: [local]}
+rules:
+  - MATCH,proxy
+dns:
+  enable: true
+  ipv6: true
+  fake-ip-range6: "fc00::/18"
+tun:
+  enable: false
+  include-package: [com.example]
+`
+	normalized, err := PrepareProfile(
+		imported, home, 42, 2080, 19097, "generated-secret", true, false, false,
+		false, "", "", "gvisor",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{
+		"mixed-port: 2080",
+		"external-controller: 127.0.0.1:19097",
+		"secret: generated-secret",
+		"file-descriptor: 42",
+		"IP-CIDR,::/0,REJECT",
+	} {
+		if !strings.Contains(normalized, expected) {
+			t.Errorf("normalized profile does not contain %q:\n%s", expected, normalized)
+		}
+	}
+	for _, removed := range []string{"0.0.0.0:9090", "user-secret", "7891", "include-package"} {
+		if strings.Contains(normalized, removed) {
+			t.Errorf("normalized profile retained Android-owned setting %q:\n%s", removed, normalized)
+		}
+	}
+}
+
+func TestPrepareProfileDnsOverrideIsOptional(t *testing.T) {
+	home := t.TempDir()
+	copyTree(t, filepath.Join("..", "..", "..", "app", "src", "main", "assets", "rules"), home)
+	imported := `proxies:
+  - {name: upstream, type: socks5, server: example.com, port: 1080}
+proxy-groups:
+  - {name: manual, type: select, proxies: [upstream]}
+rules:
+  - MATCH,manual
+dns:
+  enable: true
+  nameserver: ["https://dns.example/dns-query"]
+`
+	preserved, err := PrepareProfile(
+		imported, home, 1, 2080, 19097, "secret", false, false, false,
+		false, "https://223.5.5.5/dns-query", "https://8.8.8.8/dns-query", "gvisor",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(preserved, "dns.example") {
+		t.Fatalf("DNS override was off but imported DNS was replaced:\n%s", preserved)
+	}
+	overridden, err := PrepareProfile(
+		imported, home, 1, 2080, 19097, "secret", false, false, false,
+		true, "https://223.5.5.5/dns-query", "https://8.8.8.8/dns-query", "gvisor",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{
+		"https://8.8.8.8/dns-query#manual",
+		"sbc-dns-cn",
+		"sbc-dns-fake-cn",
+	} {
+		if !strings.Contains(overridden, expected) {
+			t.Errorf("built-in DNS override does not contain %q:\n%s", expected, overridden)
+		}
+	}
+	if strings.Contains(overridden, "dns.example") {
+		t.Fatalf("built-in DNS override retained imported nameserver:\n%s", overridden)
+	}
+}
+
+func TestPinnedMihomoRejectsUnknownReference(t *testing.T) {
+	home := t.TempDir()
+	content, err := os.ReadFile(filepath.Join("..", "testdata", "invalid-reference.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = parse(string(content), home); err == nil {
+		t.Fatal("mihomo unexpectedly accepted a rule that references a missing policy")
+	}
+}
+
+func TestPinnedMihomoRejectsUnknownTopLevelField(t *testing.T) {
+	home := t.TempDir()
+	content, err := os.ReadFile(filepath.Join("..", "testdata", "invalid-unknown-field.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = parse(string(content), home); err == nil {
+		t.Fatal("mihomo validation unexpectedly accepted an unknown top-level field")
+	}
+}
+
+func copyTree(t *testing.T, source string, dest string) {
+	t.Helper()
+	err := filepath.Walk(source, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		relative, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dest, "rules", relative)
+		if info.IsDir() {
+			return os.MkdirAll(target, 0o700)
+		}
+		if err = os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return err
+		}
+		input, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer input.Close()
+		output, err := os.Create(target)
+		if err != nil {
+			return err
+		}
+		defer output.Close()
+		_, err = io.Copy(output, input)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

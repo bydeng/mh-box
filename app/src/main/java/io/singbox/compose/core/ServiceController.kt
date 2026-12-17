@@ -16,6 +16,7 @@ object ServiceController {
     const val ACTION_STOP = "io.singbox.compose.action.STOP"
     const val EXTRA_CONFIG = "config"
     const val EXTRA_NODE_NAME = "node_name"
+    const val EXTRA_EXTERNAL_MIHOMO = "external_mihomo"
     const val EXTRA_OPEN_NODES = "open_nodes"
     const val EXTRA_INTERNAL_START_TOKEN = "internal_start_token"
     const val EXTRA_RESULT_RECEIVER = "result_receiver"
@@ -23,45 +24,57 @@ object ServiceController {
     const val EXTRA_CACHE_BYTES_FREED = "cache_bytes_freed"
     const val EXTRA_CACHE_ERROR = "cache_error"
 
-    fun start(context: Context, config: String, nodeName: String) {
-        val intent = Intent(context, SingBoxVpnService::class.java)
+    fun start(
+        context: Context,
+        config: String,
+        nodeName: String,
+        externalMihomo: Boolean = false,
+    ) {
+        val intent = Intent(context, MihomoVpnService::class.java)
             .setAction(ACTION_START)
             .putExtra(EXTRA_CONFIG, config)
             .putExtra(EXTRA_NODE_NAME, nodeName)
+            .putExtra(EXTRA_EXTERNAL_MIHOMO, externalMihomo)
         ContextCompat.startForegroundService(context, intent)
     }
 
     fun stop(context: Context) {
-        val intent = Intent(context, SingBoxVpnService::class.java)
+        val intent = Intent(context, MihomoVpnService::class.java)
             .setAction(ACTION_STOP)
         context.startService(intent)
     }
 
-    fun restart(context: Context, config: String, nodeName: String) {
-        val intent = Intent(context, SingBoxVpnService::class.java)
+    fun restart(
+        context: Context,
+        config: String,
+        nodeName: String,
+        externalMihomo: Boolean = false,
+    ) {
+        val intent = Intent(context, MihomoVpnService::class.java)
             .setAction(ACTION_RESTART)
             .putExtra(EXTRA_CONFIG, config)
             .putExtra(EXTRA_NODE_NAME, nodeName)
+            .putExtra(EXTRA_EXTERNAL_MIHOMO, externalMihomo)
         ContextCompat.startForegroundService(context, intent)
     }
 
     fun testLatency(context: Context) {
         context.startService(
-            Intent(context, SingBoxVpnService::class.java)
+            Intent(context, MihomoVpnService::class.java)
                 .setAction(ACTION_TEST_LATENCY),
         )
     }
 
     fun closeConnections(context: Context) {
         context.startService(
-            Intent(context, SingBoxVpnService::class.java)
+            Intent(context, MihomoVpnService::class.java)
                 .setAction(ACTION_CLOSE_CONNECTIONS),
         )
     }
 
     fun clearCache(context: Context, receiver: ResultReceiver) {
         context.startService(
-            Intent(context, SingBoxVpnService::class.java)
+            Intent(context, MihomoVpnService::class.java)
                 .setAction(ACTION_CLEAR_CACHE)
                 .putExtra(EXTRA_RESULT_RECEIVER, receiver),
         )
@@ -73,7 +86,7 @@ object ServiceController {
             ConnectionStateBus.state.value.status == VpnStatus.CONNECTING
         ) {
             context.startService(
-                Intent(context, SingBoxVpnService::class.java)
+                Intent(context, MihomoVpnService::class.java)
                     .setAction(ACTION_TRAFFIC_FOREGROUND)
                     .putExtra("foreground", foreground),
             )

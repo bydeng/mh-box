@@ -35,6 +35,24 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@34200a0beec884c862797c4cb3a7f0a9a0ce5c28 # v6
 
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.27.5"
+          cache-dependency-path: kernel/mihomo-bridge/go.sum
+
+      - name: Build pinned mihomo bridge
+        shell: bash
+        run: |
+          ndk_home="$(find "$ANDROID_SDK_ROOT/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          if [ -z "$ndk_home" ]; then
+            sdkmanager "ndk;27.2.12479018" >/dev/null
+            ndk_home="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          fi
+          export ANDROID_NDK_HOME="$ndk_home"
+          bash scripts/build-mihomo-bridge.sh
+          sha256sum app/libs/mihomo-mobile.aar | awk '{print $1}' > app/libs/kernel-sha256.txt
+
       - name: Prepare release signing key
         env:
           SBC_SIGNING_KEYSTORE_BASE64: ${{ secrets.SBC_SIGNING_KEYSTORE_BASE64 }}

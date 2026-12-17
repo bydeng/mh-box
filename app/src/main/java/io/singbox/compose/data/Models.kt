@@ -90,6 +90,39 @@ data class SubscriptionDraft(
     val url: String,
 )
 
+data class MihomoProfileSummary(
+    val id: String,
+    val name: String,
+    val url: String,
+    val sha256: String,
+    val addedAt: Long,
+    val updatedAt: Long = addedAt,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("name", name)
+        .put("url", url)
+        .put("sha256", sha256)
+        .put("addedAt", addedAt)
+        .put("updatedAt", updatedAt)
+
+    companion object {
+        fun fromJson(value: JSONObject): MihomoProfileSummary = MihomoProfileSummary(
+            id = value.getString("id"),
+            name = value.optString("name", "mihomo 配置"),
+            url = value.getString("url"),
+            sha256 = value.optString("sha256"),
+            addedAt = value.optLong("addedAt"),
+            updatedAt = value.optLong("updatedAt", value.optLong("addedAt")),
+        )
+    }
+}
+
+data class MihomoProfileDraft(
+    val name: String,
+    val url: String,
+)
+
 enum class ThemeMode {
     SYSTEM,
     LIGHT,
@@ -144,6 +177,7 @@ data class AppSettings(
     val blockedWifiSsids: Set<String> = emptySet(),
     val directDns: String = DnsDefaults.DIRECT_DNS,
     val remoteDns: String = DnsDefaults.REMOTE_DNS,
+    val dnsOverrideEnabled: Boolean = false,
     val runtimeMode: RuntimeMode = RuntimeMode.VPN,
     val tunImplementation: TunImplementation = TunImplementation.GVISOR,
     val ipv6Enabled: Boolean = false,
@@ -161,8 +195,14 @@ data class RoutingSettings(
 )
 
 enum class RuleSetFormat {
+    /** Retained only to read data saved by the former sing-box implementation. */
     BINARY,
+    /** Retained only to read former sing-box JSON source rule sets. */
     SOURCE,
+    /** Native mihomo binary rule provider. */
+    MRS,
+    /** Native mihomo text/YAML classical rule provider. */
+    TEXT,
 }
 
 data class CustomRouteRule(
@@ -215,10 +255,17 @@ data class UiSnapshot(
     val customRules: List<CustomRouteRule> = emptyList(),
     val subscriptionName: String = "",
     val subscriptions: List<SubscriptionGroup> = emptyList(),
+    val mihomoProfiles: List<MihomoProfileSummary> = emptyList(),
+    val selectedMihomoProfileId: String? = null,
     val restartRequired: Boolean = false,
 ) {
     val selectedProfile: ProxyProfile?
         get() = profiles.firstOrNull { it.id == selectedProfileId } ?: profiles.firstOrNull()
+
+    val selectedMihomoProfile: MihomoProfileSummary?
+        get() = selectedMihomoProfileId
+            ?.let { selected -> mihomoProfiles.firstOrNull { it.id == selected } }
+            ?: mihomoProfiles.firstOrNull()
 }
 
 data class TrafficSnapshot(
@@ -229,14 +276,23 @@ data class TrafficSnapshot(
 data class ConfigBuildResult(
     val config: String,
     val nodeName: String,
+    val externalMihomo: Boolean = false,
 ) {
     fun toStartRequest(): StartRequest = StartRequest(
         config = config,
         nodeName = nodeName,
+        externalMihomo = externalMihomo,
     )
 }
 
 data class StartRequest(
     val config: String,
     val nodeName: String,
+    val externalMihomo: Boolean = false,
+)
+
+data class ActiveServiceRecord(
+    val config: String,
+    val nodeName: String,
+    val externalMihomo: Boolean,
 )

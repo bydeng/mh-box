@@ -1,50 +1,12 @@
-# Rule set sources
+# 随包 mihomo 规则快照
 
-MetaCubeX rule sets follow the `sing` branch. The offline snapshots below are
-only used as `initial_path` data; at runtime they refresh automatically every
-seven days.
+`mrs/` 中的文件是 mihomo 原生 `.mrs`，来自
+`MetaCubeX/meta-rules-dat` 的 `meta` 分支固定提交
+`76807ccacb0c5fa7fbaabd3653bd1b1071c7dc08`。
 
-- `geosite-category-ads-all.srs`: `geo/geosite/category-ads-all.srs`
-- `geosite-cn.srs`: `geo/geosite/cn.srs`
-- `geosite-bilibili.srs`: `geo/geosite/bilibili.srs`
-- `geoip-cn.srs`: `geo/geoip/cn.srs`
+`fakeipfilter-*.list` 是将 `qichiyuhub/rule` 固定提交中的 FakeIP 域名 JSON
+清单展开为 mihomo classical text 规则后的离线快照。完整来源、路径、用途和
+SHA-256 见仓库的 `docs/MIHOMO_RULE_MAPPING.md`。
 
-The official core refreshes each remote rule set from
-`https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/sing/...` every
-seven days.
-
-## Built-in custom rules
-
-Downloaded from MetaCubeX `meta-rules-dat` and bundled for first-run custom
-routing. The rule set list follows the reference sing-box profile; when a rule
-overlaps an older app default, the reference definition is authoritative:
-
-- AI: `geo/geosite/category-ai-!cn.srs`
-- YouTube: `geo/geosite/youtube.srs`
-- Google: `geo/geosite/google.srs`
-- GitHub: `geo/geosite/github.srs`
-- OneDrive: `geo/geosite/onedrive.srs`
-- Microsoft: `geo/geosite/microsoft.srs`
-- Telegram 域名: `geo/geosite/telegram.srs`
-- Telegram IP: `geo/geoip/telegram.srs`
-
-Direct-only reference rules stay in the built-in routing policy rather than
-appearing as node-selectable custom rules: Bilibili, private domains,
-Microsoft CN, `geolocation-!cn`, and China IP.
-
-## Bundled runtime rule sets
-
-The routing and DNS policy loads these rule sets from their live upstream
-branches. Each file is bundled as an offline `initial_path`, so VPN startup
-never depends on downloading a rule set through the proxy first:
-
-- `geo/geosite/private.srs`
-- `geo/geosite/bilibili.srs`
-- `geo/geosite/youtube.srs`
-- `geo/geosite/microsoft@cn.srs`
-- `geo/geosite/geolocation-!cn.srs`
-- `rules/fakeipfilter-cn.json`
-- `rules/fakeipfilter-!cn.json`
-
-The first five files come from MetaCubeX `sing`. The two FakeIP filter lists
-come from `https://github.com/qichiyuhub/rule` `main`.
+这些文件供可选的智能 DNS 覆写和离线校验使用；普通连接只运行用户导入的
+完整 mihomo 配置。更新脚本为 `scripts/update-rule-sets.sh`。

@@ -96,7 +96,11 @@ android {
 }
 
 dependencies {
-    implementation(files("libs/libbox.aar"))
+    // Built from the pinned mihomo source by scripts/build-mihomo-bridge.sh.
+    // Conditional inclusion keeps JVM-only unit tests usable without the NDK;
+    // assemble tasks below require the generated AAR before packaging.
+    val mihomoBridge = file("libs/mihomo-mobile.aar")
+    if (mihomoBridge.isFile) implementation(files(mihomoBridge))
 
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.10.1")
@@ -114,4 +118,12 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+}
+
+tasks.matching { it.name.startsWith("assemble") }.configureEach {
+    doFirst {
+        check(file("libs/mihomo-mobile.aar").isFile) {
+            "Missing app/libs/mihomo-mobile.aar; run scripts/build-mihomo-bridge.sh first"
+        }
+    }
 }

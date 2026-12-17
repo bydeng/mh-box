@@ -15,7 +15,7 @@ data class BuiltInRuleDefinition(
  * nodes rather than the built-in direct/block outbounds.
  */
 object BuiltInRuleCatalog {
-    const val VERSION = 5
+    const val VERSION = 6
     val retiredIds = setOf("builtin-apple", "builtin-steam")
     private val retiredNames = setOf(
         "apple",
@@ -43,49 +43,49 @@ object BuiltInRuleCatalog {
         BuiltInRuleDefinition(
             id = "builtin-ai",
             name = "AI",
-            assetName = "category-ai-not-cn.srs",
+            assetName = "geosite-category-ai-!cn.mrs",
             sourceUrl = RuleSources.ai,
         ),
         BuiltInRuleDefinition(
             id = "builtin-youtube",
             name = "YouTube",
-            assetName = "youtube.srs",
+            assetName = "geosite-youtube.mrs",
             sourceUrl = RuleSources.youtube,
         ),
         BuiltInRuleDefinition(
             id = "builtin-google",
             name = "Google",
-            assetName = "google.srs",
+            assetName = "geosite-google.mrs",
             sourceUrl = RuleSources.google,
         ),
         BuiltInRuleDefinition(
             id = "builtin-github",
             name = "GitHub",
-            assetName = "github.srs",
+            assetName = "geosite-github.mrs",
             sourceUrl = RuleSources.github,
         ),
         BuiltInRuleDefinition(
             id = "builtin-onedrive",
             name = "OneDrive",
-            assetName = "onedrive.srs",
+            assetName = "geosite-onedrive.mrs",
             sourceUrl = RuleSources.onedrive,
         ),
         BuiltInRuleDefinition(
             id = "builtin-microsoft",
             name = "Microsoft",
-            assetName = "microsoft.srs",
+            assetName = "geosite-microsoft.mrs",
             sourceUrl = RuleSources.microsoft,
         ),
         BuiltInRuleDefinition(
             id = "builtin-telegram-domain",
             name = "Telegram 域名",
-            assetName = "telegram-domain.srs",
+            assetName = "geosite-telegram.mrs",
             sourceUrl = RuleSources.telegramDomain,
         ),
         BuiltInRuleDefinition(
             id = "builtin-telegram",
             name = "Telegram IP",
-            assetName = "telegram.srs",
+            assetName = "geoip-telegram.mrs",
             sourceUrl = RuleSources.telegram,
         ),
     )
@@ -112,7 +112,7 @@ object BuiltInRuleCatalog {
                 name = definition.name,
                 sourceUrl = definition.sourceUrl,
                 localPath = localPath,
-                format = RuleSetFormat.BINARY,
+                format = RuleSetFormat.MRS,
                 targetProfileId = existing?.targetProfileId ?: duplicate?.targetProfileId,
                 enabled = existing?.enabled ?: duplicate?.enabled ?: true,
             ) ?: CustomRouteRule(
@@ -120,7 +120,7 @@ object BuiltInRuleCatalog {
                 name = definition.name,
                 sourceUrl = definition.sourceUrl,
                 localPath = localPath,
-                format = RuleSetFormat.BINARY,
+                format = RuleSetFormat.MRS,
                 targetProfileId = null,
                 enabled = true,
             )

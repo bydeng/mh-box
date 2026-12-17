@@ -47,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -70,7 +71,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import io.nekohasekai.libbox.Libbox
 import io.singbox.compose.BuildConfig
 import io.singbox.compose.R
 import io.singbox.compose.core.WifiSsidReader
@@ -109,6 +109,7 @@ fun SettingsScreen(
     onConfirmAppListAccess: () -> Unit,
     onBlockedWifi: (Set<String>) -> Unit,
     onDnsSettings: (String, String) -> Unit,
+    onDnsOverrideEnabled: (Boolean) -> Unit,
     onRuntimeMode: (RuntimeMode) -> Unit,
     onTunMode: (TunImplementation) -> Unit,
     onIpv6: (Boolean) -> Unit,
@@ -220,7 +221,7 @@ fun SettingsScreen(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        "v$appVersion · sing-box ${coreVersion()}",
+                        "v$appVersion · mihomo ${coreVersion()}",
                         modifier = Modifier.padding(top = 2.dp),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                         color = AppSemanticColors.muted,
@@ -406,9 +407,11 @@ fun SettingsScreen(
         DnsSettingsDialog(
             initialDirectDns = snapshot.settings.directDns,
             initialRemoteDns = snapshot.settings.remoteDns,
+            initialOverride = snapshot.settings.dnsOverrideEnabled,
             onDismiss = { showDns = false },
-            onApply = { direct, remote ->
+            onApply = { direct, remote, override ->
                 onDnsSettings(direct, remote)
+                onDnsOverrideEnabled(override)
                 showDns = false
             },
         )
@@ -499,7 +502,7 @@ fun SettingsScreen(
         SecondaryDialog(
             title = "关于 SBC-BOX",
             onDismissRequest = { showAbout = false },
-            infoText = "本应用直接绑定 Sagernet 官方 libbox，并使用独立的应用包名与数据目录。",
+            infoText = "本应用直接绑定固定版本 mihomo，并使用独立的应用包名与数据目录。",
             confirmText = "知道了",
             contentScrollable = true,
             onConfirm = { showAbout = false },
@@ -991,7 +994,7 @@ private fun KernelDialog(
         else -> "重新检测"
     }
     SecondaryDialog(
-        title = "官方 sing-box 内核",
+        title = "mihomo 内核",
         onDismissRequest = onDismiss,
         confirmText = confirmText,
         confirmEnabled = !checking,
@@ -2251,11 +2254,13 @@ private fun appProxySummary(snapshot: UiSnapshot): String {
 private fun DnsSettingsDialog(
     initialDirectDns: String,
     initialRemoteDns: String,
+    initialOverride: Boolean,
     onDismiss: () -> Unit,
-    onApply: (String, String) -> Unit,
+    onApply: (String, String, Boolean) -> Unit,
 ) {
     var directDns by remember { mutableStateOf(initialDirectDns) }
     var remoteDns by remember { mutableStateOf(initialRemoteDns) }
+    var overrideDns by remember { mutableStateOf(initialOverride) }
     val directDnsError = ConfigBuilder.dnsValidationError(directDns)
     val remoteDnsError = if (remoteDns.isBlank()) {
         "请输入远程 DNS 地址"
@@ -2265,15 +2270,29 @@ private fun DnsSettingsDialog(
     SecondaryDialog(
         title = "DNS 设置",
         onDismissRequest = onDismiss,
-        infoText = "国内域名与本地域名走直连 DNS，国外域名走远程 DNS；VPN 运行时使用 FakeDNS 优化分流。\n\n" +
-            "直连 DNS 默认使用阿里 DoH；远程 DNS 默认使用 Google DoH 并通过当前节点访问。",
-        confirmEnabled = directDnsError == null && remoteDnsError == null,
+        infoText = "默认关闭：使用导入配置自带的 DNS。开启后由应用内置策略覆写 DNS：" +
+            "国内域名与本地域名走直连 DNS，国外域名走远程 DNS；VPN 运行时使用 FakeDNS。" +
+            "关闭 IPv6 时的防旁路设置始终生效。",
+        confirmEnabled = !overrideDns || directDnsError == null && remoteDnsError == null,
         contentScrollable = true,
-        onConfirm = { onApply(directDns, remoteDns) },
+        onConfirm = { onApply(directDns, remoteDns, overrideDns) },
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            Text(
+                "使用内置 DNS 覆写外部配置",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Switch(checked = overrideDns, onCheckedChange = { overrideDns = it })
+        }
+        Spacer(Modifier.height(9.dp))
         OutlinedTextField(
             value = directDns,
             onValueChange = { directDns = it },
+            enabled = overrideDns,
             modifier = Modifier.fillMaxWidth(),
             label = { Text("直连 DNS") },
             placeholder = { Text(DnsDefaults.DIRECT_DNS) },
@@ -2290,6 +2309,7 @@ private fun DnsSettingsDialog(
         OutlinedTextField(
             value = remoteDns,
             onValueChange = { remoteDns = it },
+            enabled = overrideDns,
             modifier = Modifier.fillMaxWidth(),
             label = { Text("远程 DNS") },
             placeholder = { Text(DnsDefaults.REMOTE_DNS) },
@@ -2470,7 +2490,4 @@ private fun dnsCompactSummary(snapshot: UiSnapshot): String {
     return "$direct · $remote"
 }
 
-private fun coreVersion(): String = runCatching { Libbox.version() }
-    .getOrNull()
-    ?.takeUnless { it.isBlank() || it.equals("unknown", ignoreCase = true) }
-    ?: BuildConfig.CORE_VERSION
+private fun coreVersion(): String = BuildConfig.CORE_VERSION

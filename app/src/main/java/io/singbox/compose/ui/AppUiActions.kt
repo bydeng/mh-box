@@ -3,6 +3,8 @@ package io.singbox.compose.ui
 import io.singbox.compose.data.AppProxyMode
 import io.singbox.compose.data.CustomRouteRule
 import io.singbox.compose.data.NodeSortOrder
+import io.singbox.compose.data.MihomoProfileDraft
+import io.singbox.compose.data.MihomoProfileSummary
 import io.singbox.compose.data.ProxyProfile
 import io.singbox.compose.data.RoutingMode
 import io.singbox.compose.data.RuntimeMode
@@ -23,6 +25,10 @@ data class AppUiActions(
     val onFavorite: (String, Boolean) -> Unit,
     val onNodeSort: (NodeSortOrder) -> Unit,
     val onImport: (List<ProxyProfile>, SubscriptionDraft?) -> Unit,
+    val onImportMihomoProfile: suspend (MihomoProfileDraft) -> MihomoProfileSummary,
+    val onUpdateMihomoProfile: suspend (String) -> MihomoProfileSummary,
+    val onSelectMihomoProfile: (String) -> Unit,
+    val onDeleteMihomoProfile: (String) -> Unit,
     val onRoutingMode: (RoutingMode) -> Unit,
     val onRequestLatencyTest: () -> Unit,
     val onUpdateAllSubscriptions: () -> Unit,
@@ -35,6 +41,7 @@ data class AppUiActions(
     val onConfirmAppListAccess: () -> Unit,
     val onBlockedWifi: (Set<String>) -> Unit,
     val onDnsSettings: (String, String) -> Unit,
+    val onDnsOverrideEnabled: (Boolean) -> Unit,
     val onRuntimeMode: (RuntimeMode) -> Unit,
     val onTunMode: (TunImplementation) -> Unit,
     val onIpv6: (Boolean) -> Unit,

@@ -62,13 +62,13 @@
         </activity>
 
         <service
-            android:name=".core.SingBoxVpnService"
+            android:name=".core.MihomoVpnService"
             android:exported="false"
             android:foregroundServiceType="specialUse"
             android:permission="android.permission.BIND_VPN_SERVICE">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Maintains the user-enabled sing-box VPN tunnel." />
+                android:value="Maintains the user-enabled mihomo VPN tunnel." />
             <intent-filter>
                 <action android:name="android.net.VpnService" />
             </intent-filter>

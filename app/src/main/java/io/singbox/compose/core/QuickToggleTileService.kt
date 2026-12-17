@@ -15,7 +15,6 @@ import android.widget.Toast
 import io.singbox.compose.MainActivity
 import io.singbox.compose.R
 import io.singbox.compose.data.AppRepository
-import io.singbox.compose.data.ConfigBuilder
 import io.singbox.compose.data.RuntimeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -93,18 +92,16 @@ class QuickToggleTileService : TileService() {
                         val outcome = withContext(Dispatchers.IO) {
                             runCatching {
                                 val snapshot = AppRepository(this@QuickToggleTileService).load()
-                                val profile = snapshot.selectedProfile
+                                val profile = snapshot.selectedMihomoProfile
                                     ?: return@runCatching null
+                                val repository = AppRepository(this@QuickToggleTileService)
+                                val yaml = repository.loadMihomoProfile(profile.id)
+                                    ?: error("已保存的 mihomo 配置不存在")
                                 PreparedStart(
-                                    config = ConfigBuilder.build(
-                                        profile,
-                                        snapshot.routing,
-                                        snapshot.settings,
-                                        snapshot.profiles,
-                                        snapshot.customRules,
-                                    ),
+                                    config = yaml,
                                     nodeName = profile.name,
                                     runtimeMode = snapshot.settings.runtimeMode,
+                                    externalMihomo = true,
                                 )
                             }
                         }
@@ -136,7 +133,12 @@ class QuickToggleTileService : TileService() {
         if (prepared.runtimeMode == RuntimeMode.PROXY ||
             VpnService.prepare(this) == null
         ) {
-            ServiceController.start(this, prepared.config, prepared.nodeName)
+            ServiceController.start(
+                this,
+                prepared.config,
+                prepared.nodeName,
+                prepared.externalMihomo,
+            )
         } else {
             val intent = Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -218,5 +220,6 @@ class QuickToggleTileService : TileService() {
         val config: String,
         val nodeName: String,
         val runtimeMode: RuntimeMode,
+        val externalMihomo: Boolean,
     )
 }

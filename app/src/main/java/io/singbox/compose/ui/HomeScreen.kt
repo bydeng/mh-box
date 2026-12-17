@@ -81,7 +81,16 @@ fun HomeScreen(
     onFavorite: (String, Boolean) -> Unit,
     onUpdateAllSubscriptions: () -> Unit,
 ) {
-    val selected = snapshot.selectedProfile
+    val selected = snapshot.selectedProfile ?: snapshot.selectedMihomoProfile?.let { profile ->
+        ProxyProfile(
+            id = "external:${profile.id}",
+            name = profile.name,
+            type = io.singbox.compose.data.ProxyType.CUSTOM,
+            host = "",
+            port = 0,
+            outbound = "{}",
+        )
+    }
     val favorites = snapshot.profiles.filter { it.favorite && it.id != selected?.id }
     val semantic = AppSemanticColors
 

@@ -40,7 +40,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.core.content.ContextCompat
-import io.nekohasekai.libbox.Libbox
 import io.singbox.compose.BuildConfig
 import io.singbox.compose.data.AppNetworking
 import io.singbox.compose.data.AppProxyMode
@@ -128,7 +127,7 @@ internal fun FlClashSettingsScreen(
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
-                        "SBC-BOX v$appVersion · sing-box $kernelVersion",
+                        "SBC-BOX v$appVersion · mihomo $kernelVersion",
                         modifier = Modifier.padding(top = 3.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -236,7 +235,7 @@ internal fun FlClashSettingsScreen(
                     onClick = { dialog = FlClashSettingsDialog.CLEAR_CACHE },
                 )
                 FlClashSettingRow(
-                    title = "sing-box 内核",
+                    title = "mihomo 内核",
                     subtitle = "$kernelVersion · ${BuildConfig.CORE_COMMIT.take(12)}",
                     onClick = { dialog = FlClashSettingsDialog.KERNEL },
                 )
@@ -388,9 +387,11 @@ internal fun FlClashSettingsScreen(
         FlClashSettingsDialog.DNS -> FlClashDnsDialog(
             initialDirectDns = snapshot.settings.directDns,
             initialRemoteDns = snapshot.settings.remoteDns,
+            initialOverride = snapshot.settings.dnsOverrideEnabled,
             onDismiss = { dialog = null },
-            onApply = { direct, remote ->
+            onApply = { direct, remote, override ->
                 callbacks.onDnsSettings(direct, remote)
+                callbacks.onDnsOverrideEnabled(override)
                 dialog = null
             },
         )
@@ -535,11 +536,13 @@ private fun <T> FlClashChoiceDialog(
 private fun FlClashDnsDialog(
     initialDirectDns: String,
     initialRemoteDns: String,
+    initialOverride: Boolean,
     onDismiss: () -> Unit,
-    onApply: (String, String) -> Unit,
+    onApply: (String, String, Boolean) -> Unit,
 ) {
     var directDns by remember { mutableStateOf(initialDirectDns) }
     var remoteDns by remember { mutableStateOf(initialRemoteDns) }
+    var overrideDns by remember { mutableStateOf(initialOverride) }
     val directError = ConfigBuilder.dnsValidationError(directDns)
     val remoteError = if (remoteDns.isBlank()) {
         "请输入远程 DNS 地址"
@@ -550,13 +553,25 @@ private fun FlClashDnsDialog(
         title = "DNS 设置",
         onDismissRequest = onDismiss,
         confirmText = "保存",
-        confirmEnabled = directError == null && remoteError == null,
-        onConfirm = { onApply(directDns, remoteDns) },
-        infoText = "国内域名与本地域名走直连 DNS，国外域名走远程 DNS；VPN 运行时使用 FakeDNS 优化分流。",
+        confirmEnabled = !overrideDns || directError == null && remoteError == null,
+        onConfirm = { onApply(directDns, remoteDns, overrideDns) },
+        infoText = "默认使用外部配置的 DNS；开启后将由内置智能 DNS 覆写导入配置。",
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            Text(
+                "使用内置 DNS 覆写外部配置",
+                modifier = Modifier.weight(1f),
+            )
+            Switch(checked = overrideDns, onCheckedChange = { overrideDns = it })
+        }
+        Spacer(Modifier.height(9.dp))
         OutlinedTextField(
             value = directDns,
             onValueChange = { directDns = it },
+            enabled = overrideDns,
             modifier = Modifier.fillMaxWidth(),
             label = { Text("直连 DNS") },
             placeholder = { Text(DnsDefaults.DIRECT_DNS) },
@@ -573,6 +588,7 @@ private fun FlClashDnsDialog(
         OutlinedTextField(
             value = remoteDns,
             onValueChange = { remoteDns = it },
+            enabled = overrideDns,
             modifier = Modifier.fillMaxWidth(),
             label = { Text("远程 DNS") },
             placeholder = { Text(DnsDefaults.REMOTE_DNS) },
@@ -663,7 +679,7 @@ private fun FlClashAboutDialog(
             FlClashInfoLine("内核提交", BuildConfig.CORE_COMMIT.take(12))
         }
         Text(
-            "本应用直接绑定 Sagernet 官方 libbox，并使用独立的应用包名与数据目录。",
+            "本应用直接绑定固定版本 mihomo，并使用独立的应用包名与数据目录。",
             modifier = Modifier.padding(top = 10.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -716,11 +732,7 @@ private fun flClashDnsSummary(snapshot: UiSnapshot): String {
     return "$direct · $remote"
 }
 
-private fun flClashCoreVersion(): String =
-    runCatching { Libbox.version() }
-        .getOrNull()
-        ?.takeUnless { it.isBlank() || it.equals("unknown", ignoreCase = true) }
-        ?: BuildConfig.CORE_VERSION
+private fun flClashCoreVersion(): String = BuildConfig.CORE_VERSION
 
 private const val INSTALLED_APPS_PERMISSION = "com.android.permission.GET_INSTALLED_APPS"
 

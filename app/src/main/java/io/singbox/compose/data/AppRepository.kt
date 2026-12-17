@@ -3,6 +3,9 @@ package io.singbox.compose.data
 import android.annotation.SuppressLint
 import android.content.Context
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 import org.json.JSONArray
 
@@ -78,6 +81,7 @@ class AppRepository(private val context: Context) {
             blockedWifiSsids = readStringSet(KEY_BLOCKED_WIFI),
             directDns = storedDirectDns ?: DnsDefaults.DIRECT_DNS,
             remoteDns = storedRemoteDns ?: DnsDefaults.REMOTE_DNS,
+            dnsOverrideEnabled = preferences.getBoolean(KEY_DNS_OVERRIDE_ENABLED, false),
             runtimeMode = enumValue(
                 preferences.getString(KEY_RUNTIME_MODE, RuntimeMode.VPN.name),
                 RuntimeMode.VPN,
@@ -124,6 +128,22 @@ class AppRepository(private val context: Context) {
                 }
             }
         }.getOrDefault(emptyList())
+        val mihomoProfiles = runCatching {
+            val array = JSONArray(preferences.getString(KEY_MIHOMO_PROFILES, "[]"))
+            buildList {
+                for (index in 0 until array.length()) {
+                    val summary = MihomoProfileSummary.fromJson(array.getJSONObject(index))
+                    if (mihomoProfileFile(summary.id).isFile) add(summary)
+                }
+            }
+        }.getOrDefault(emptyList())
+        val savedMihomoSelection = preferences.getString(KEY_SELECTED_MIHOMO_PROFILE, null)
+        val mihomoSelection = savedMihomoSelection
+            ?.takeIf { id -> mihomoProfiles.any { it.id == id } }
+            ?: mihomoProfiles.firstOrNull()?.id
+        if (savedMihomoSelection != mihomoSelection) {
+            preferences.edit().putString(KEY_SELECTED_MIHOMO_PROFILE, mihomoSelection).apply()
+        }
         val savedSelection = preferences.getString(KEY_SELECTED_PROFILE, null)
         val selection = savedSelection?.takeIf { id -> profiles.any { it.id == id } }
             ?: profiles.firstOrNull()?.id
@@ -144,6 +164,8 @@ class AppRepository(private val context: Context) {
             customRules = customRules,
             subscriptionName = subscriptionName,
             subscriptions = subscriptions,
+            mihomoProfiles = mihomoProfiles,
+            selectedMihomoProfileId = mihomoSelection,
         )
     }
 
@@ -167,6 +189,54 @@ class AppRepository(private val context: Context) {
         preferences.edit().putString(KEY_SUBSCRIPTIONS, array.toString()).apply()
     }
 
+    fun saveMihomoProfile(
+        summary: MihomoProfileSummary,
+        yaml: String,
+    ) {
+        val folder = File(context.filesDir, "mihomo-profiles").apply { mkdirs() }
+        val safeId = summary.id.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val target = File(folder, "$safeId.yaml")
+        val temporary = File(folder, "$safeId.yaml.part")
+        temporary.writeText(yaml, Charsets.UTF_8)
+        try {
+            Files.move(
+                temporary.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(
+                temporary.toPath(),
+                target.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } finally {
+            if (temporary.exists()) temporary.delete()
+        }
+    }
+
+    fun loadMihomoProfile(id: String): String? = runCatching {
+        mihomoProfileFile(id).readText(Charsets.UTF_8).takeIf(String::isNotBlank)
+    }.getOrNull()
+
+    fun deleteMihomoProfileFile(id: String) {
+        val safe = id.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        File(context.filesDir, "mihomo-profiles/$safe.yaml").delete()
+    }
+
+    fun saveMihomoProfiles(
+        profiles: List<MihomoProfileSummary>,
+        selectedId: String?,
+    ) {
+        val array = JSONArray()
+        profiles.forEach { array.put(it.toJson()) }
+        preferences.edit()
+            .putString(KEY_MIHOMO_PROFILES, array.toString())
+            .putString(KEY_SELECTED_MIHOMO_PROFILE, selectedId)
+            .apply()
+    }
+
     fun saveSettings(settings: AppSettings) {
         preferences.edit()
             .putString(KEY_THEME, settings.themeMode.name)
@@ -179,6 +249,7 @@ class AppRepository(private val context: Context) {
             .putString(KEY_BLOCKED_WIFI, JSONArray(settings.blockedWifiSsids.toList()).toString())
             .putString(KEY_DIRECT_DNS, settings.directDns)
             .putString(KEY_REMOTE_DNS, settings.remoteDns)
+            .putBoolean(KEY_DNS_OVERRIDE_ENABLED, settings.dnsOverrideEnabled)
             .putString(KEY_RUNTIME_MODE, settings.runtimeMode.name)
             .putString(KEY_TUN_IMPLEMENTATION, settings.tunImplementation.name)
             .putBoolean(KEY_IPV6_ENABLED, settings.ipv6Enabled)
@@ -223,25 +294,35 @@ class AppRepository(private val context: Context) {
         return valid
     }
 
-    fun saveActiveService(config: String, nodeName: String) {
+    fun saveActiveService(
+        config: String,
+        nodeName: String,
+        externalMihomo: Boolean = false,
+    ) {
         preferences.edit()
             .putString(KEY_ACTIVE_SERVICE_CONFIG, config)
             .putString(KEY_ACTIVE_SERVICE_NODE, nodeName)
+            .putBoolean(KEY_ACTIVE_SERVICE_EXTERNAL, externalMihomo)
             .apply()
     }
 
-    fun loadActiveService(): Pair<String, String>? {
+    fun loadActiveService(): ActiveServiceRecord? {
         val config = preferences.getString(KEY_ACTIVE_SERVICE_CONFIG, null)
             ?.takeIf { it.isNotBlank() }
             ?: return null
         val nodeName = preferences.getString(KEY_ACTIVE_SERVICE_NODE, "").orEmpty()
-        return config to nodeName
+        return ActiveServiceRecord(
+            config = config,
+            nodeName = nodeName,
+            externalMihomo = preferences.getBoolean(KEY_ACTIVE_SERVICE_EXTERNAL, false),
+        )
     }
 
     fun clearActiveService() {
         preferences.edit()
             .remove(KEY_ACTIVE_SERVICE_CONFIG)
             .remove(KEY_ACTIVE_SERVICE_NODE)
+            .remove(KEY_ACTIVE_SERVICE_EXTERNAL)
             .apply()
     }
 
@@ -255,8 +336,8 @@ class AppRepository(private val context: Context) {
         }
         val folder = File(context.filesDir, "rules/custom").apply { mkdirs() }
         val localPaths = BuiltInRuleCatalog.definitions.associate { definition ->
-            val target = File(folder, "${definition.id}.srs")
-            context.assets.open("rules/builtin/${definition.assetName}").use { input ->
+            val target = File(folder, "${definition.id}.mrs")
+            context.assets.open("rules/mrs/${definition.assetName}").use { input ->
                 target.outputStream().use(input::copyTo)
             }
             definition.id to target.absolutePath
@@ -284,11 +365,18 @@ class AppRepository(private val context: Context) {
         }
     }.getOrDefault(emptySet())
 
+    private fun mihomoProfileFile(id: String): File {
+        val safe = id.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        return File(context.filesDir, "mihomo-profiles/$safe.yaml")
+    }
+
     private companion object {
         const val KEY_PROFILES = "profiles"
         const val KEY_SELECTED_PROFILE = "selected_profile"
         const val KEY_SUBSCRIPTION_NAME = "subscription_name"
         const val KEY_SUBSCRIPTIONS = "subscriptions"
+        const val KEY_MIHOMO_PROFILES = "mihomo_profiles"
+        const val KEY_SELECTED_MIHOMO_PROFILE = "selected_mihomo_profile"
         const val KEY_THEME = "theme"
         const val KEY_QUICK_TILE_REQUESTED = "quick_tile_requested"
         const val KEY_ALLOW_LAN = "allow_lan"
@@ -301,6 +389,7 @@ class AppRepository(private val context: Context) {
         const val KEY_DIRECT_DNS = "direct_dns"
         const val KEY_REMOTE_DNS = "remote_dns"
         const val KEY_DNS_POLICY_VERSION = "dns_policy_version"
+        const val KEY_DNS_OVERRIDE_ENABLED = "dns_override_enabled"
         const val KEY_RUNTIME_MODE = "runtime_mode"
         const val KEY_TUN_IMPLEMENTATION = "tun_implementation"
         const val KEY_IPV6_ENABLED = "ipv6_enabled"
@@ -318,5 +407,6 @@ class AppRepository(private val context: Context) {
         const val KEY_INTERNAL_START_TOKEN = "internal_start_token"
         const val KEY_ACTIVE_SERVICE_CONFIG = "active_service_config"
         const val KEY_ACTIVE_SERVICE_NODE = "active_service_node"
+        const val KEY_ACTIVE_SERVICE_EXTERNAL = "active_service_external"
     }
 }

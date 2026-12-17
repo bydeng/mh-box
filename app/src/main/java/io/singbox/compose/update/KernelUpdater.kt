@@ -43,6 +43,6 @@ class KernelUpdater {
 
     private companion object {
         const val LATEST_RELEASE_URL =
-            "https://api.github.com/repos/SagerNet/sing-box/releases/latest"
+            "https://api.github.com/repos/MetaCubeX/mihomo/releases/latest"
     }
 }

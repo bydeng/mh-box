@@ -1,27 +1,35 @@
 # Third-party notices
 
-## sing-box / libbox
+## mihomo
 
-This application embeds an Android build of `github.com/sagernet/sing-box/experimental/libbox`
-at commit `45705f2fd5aaece9b64ee55802b5ec04e658c6a0`.
+This application embeds an arm64 build of
+`github.com/metacubex/mihomo` version `v1.19.35`, commit
+`af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0`.
 
-Copyright (C) 2022 nekohasekai.
+The Go bridge is compiled from this repository's
+`kernel/mihomo-bridge` source with `with_gvisor,cmfa`. The resulting
+`app/libs/mihomo-mobile.aar` is built from source; it is not an upstream
+prebuilt AAR.
 
-The official license text is included at
-`THIRD_PARTY_NOTICES/sing-box-LICENSE.txt`. The core is distributed under the
-GNU General Public License version 3 or later.
+The upstream license is included in full at
+`THIRD_PARTY_NOTICES/mihomo-LICENSE.txt` and
+`app/src/main/assets/licenses/mihomo-LICENSE.txt`. mihomo is distributed
+under the GNU General Public License version 3 or later. Its Go module graph
+also contains third-party packages whose license metadata is retained by the
+Go module checksums in `kernel/mihomo-bridge/go.sum`.
 
 ## Rule sets
 
-The bundled and pinned binary rule sets are generated from
-`https://github.com/MetaCubeX/meta-rules-dat` at commit
-`417f5fadc68c7655c32f026d2b11526437eb3799`.
-The pinned FakeIP filter lists are from
-`https://github.com/qichiyuhub/rule` at commit
-`0ab739e77758cfafb8a146e7afcd99cb7e146dd7`.
+The offline mihomo rule providers are native `.mrs` snapshots from
+`https://github.com/MetaCubeX/meta-rules-dat/tree/meta/geo`, fixed at commit
+`76807ccacb0c5fa7fbaabd3653bd1b1071c7dc08`.
 
-They are used for the default routing profile:
+The FakeIP filter snapshots are derived from domain lists at
+`https://github.com/qichiyuhub/rule`, fixed at commit
+`0ab739e77758cfafb8a146e7afcd99cb7e146dd7`. They are stored as native mihomo
+classical text providers, not as sing-box `.srs` files.
 
-- advertisement and tracker blocking
-- China domain direct routing
-- China IP direct routing
+The complete mapping, source paths and SHA-256 digests are recorded in
+`docs/MIHOMO_RULE_MAPPING.md`. These bundled snapshots are used only by the
+optional built-in intelligent DNS override; normal operation uses whatever
+providers the imported mihomo profile declares.

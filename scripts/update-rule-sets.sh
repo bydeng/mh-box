@@ -1,45 +1,60 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# This script only refreshes from reviewed commits. Bump both constants together
+# with app/.../RuleSources.kt and RULE_MAPPING.md after auditing the diff.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET="$ROOT/app/src/main/assets/rules"
-BUILTIN="$TARGET/builtin"
-RULES_COMMIT="417f5fadc68c7655c32f026d2b11526437eb3799"
-SOURCE_ROOT="https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/$RULES_COMMIT"
-QICHIYUHUB_COMMIT="0ab739e77758cfafb8a146e7afcd99cb7e146dd7"
-QICHIYUHUB_ROOT="https://raw.githubusercontent.com/qichiyuhub/rule/$QICHIYUHUB_COMMIT"
-mkdir -p "$TARGET" "$BUILTIN"
-
-download_url() {
-  local output="$1"
-  local url="$2"
-  curl -fL --retry 3 -o "$output" "$url"
-}
+META_COMMIT="76807ccacb0c5fa7fbaabd3653bd1b1071c7dc08"
+QICHI_COMMIT="0ab739e77758cfafb8a146e7afcd99cb7e146dd7"
+META_ROOT="https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/$META_COMMIT/geo"
+QICHI_ROOT="https://raw.githubusercontent.com/qichiyuhub/rule/$QICHI_COMMIT/rules"
+mkdir -p "$TARGET/mrs"
 
 download() {
-  download_url "$1" "$SOURCE_ROOT/$2"
+  local path="$1"
+  local name="${path//\//-}"
+  curl -fL --retry 3 -o "$TARGET/mrs/$name" "$META_ROOT/$path"
 }
 
-download "$TARGET/geosite-category-ads-all.srs" "geo/geosite/category-ads-all.srs"
-download "$TARGET/geosite-cn.srs" "geo/geosite/cn.srs"
-download "$TARGET/geoip-cn.srs" "geo/geoip/cn.srs"
-download "$TARGET/geosite-private.srs" "geo/geosite/private.srs"
-download "$TARGET/geosite-microsoft@cn.srs" "geo/geosite/microsoft@cn.srs"
-download "$TARGET/geosite-apple@cn.srs" "geo/geosite/apple@cn.srs"
-download "$TARGET/geosite-steam@cn.srs" "geo/geosite/steam@cn.srs"
-download "$TARGET/geosite-geolocation-!cn.srs" "geo/geosite/geolocation-!cn.srs"
-download_url "$TARGET/fakeipfilter-cn.json" "$QICHIYUHUB_ROOT/rules/fakeipfilter-cn.json"
-download_url "$TARGET/fakeipfilter-!cn.json" "$QICHIYUHUB_ROOT/rules/fakeipfilter-!cn.json"
+for path in \
+  geosite/category-ads-all.mrs geosite/cn.mrs geoip/cn.mrs \
+  geosite/private.mrs geosite/microsoft@cn.mrs geosite/bilibili.mrs \
+  geosite/youtube.mrs geosite/geolocation-!cn.mrs \
+  geosite/category-ai-!cn.mrs geosite/google.mrs geosite/github.mrs \
+  geosite/onedrive.mrs geosite/microsoft.mrs geosite/telegram.mrs \
+  geoip/telegram.mrs
+do
+  download "$path"
+done
 
-download "$BUILTIN/category-ai-not-cn.srs" "geo/geosite/category-ai-!cn.srs"
-download "$BUILTIN/youtube.srs" "geo/geosite/youtube.srs"
-download "$BUILTIN/google.srs" "geo/geosite/google.srs"
-download "$BUILTIN/github.srs" "geo/geosite/github.srs"
-download "$BUILTIN/onedrive.srs" "geo/geosite/onedrive.srs"
-download "$BUILTIN/microsoft.srs" "geo/geosite/microsoft.srs"
-download "$BUILTIN/apple.srs" "geo/geosite/apple.srs"
-download "$BUILTIN/telegram-domain.srs" "geo/geosite/telegram.srs"
-download "$BUILTIN/steam.srs" "geo/geosite/steam.srs"
-download "$BUILTIN/telegram.srs" "geo/geoip/telegram.srs"
+temp="$(mktemp -d)"
+trap 'rm -rf "$temp"' EXIT
+for pair in "cn:fakeipfilter-cn" "!cn:fakeipfilter-!cn"; do
+  suffix="${pair%%:*}"
+  name="${pair##*:}"
+  curl -fL --retry 3 -o "$temp/$name.json" "$QICHI_ROOT/$name.json"
+  python3 - "$temp/$name.json" "$TARGET/$name.list" <<'PY'
+import json
+import sys
 
-shasum -a 256 "$TARGET"/*.srs "$TARGET"/*.json "$BUILTIN"/*.srs
+source, target = sys.argv[1:]
+with open(source, encoding="utf-8") as stream:
+    document = json.load(stream)
+prefix = {
+    "domain": "DOMAIN",
+    "domain_suffix": "DOMAIN-SUFFIX",
+    "domain_regex": "DOMAIN-REGEX",
+}
+lines = []
+for rule in document.get("rules", []):
+    for field in ("domain", "domain_suffix", "domain_regex"):
+        for value in rule.get(field, []):
+            if value:
+                lines.append(f"{prefix[field]},{value},DIRECT")
+with open(target, "w", encoding="utf-8", newline="\n") as stream:
+    stream.write("\n".join(lines) + "\n")
+PY
+done
+
+sha256sum "$TARGET"/mrs/*.mrs "$TARGET"/*.list

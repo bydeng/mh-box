@@ -11,6 +11,7 @@ captures/
 .android/
 test-screens/
 backups/
+.work/
 docs/ui-redesign/node-selection-mockup.png
 docs/ui-redesign/custom-rule-icons-preview.png
 docs/ui-redesign/connections-layout-preview.png

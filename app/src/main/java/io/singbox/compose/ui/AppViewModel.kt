@@ -13,6 +13,9 @@ import io.singbox.compose.data.ConfigBuildResult
 import io.singbox.compose.data.ConfigBuilder
 import io.singbox.compose.data.CustomRouteRule
 import io.singbox.compose.data.DnsDefaults
+import io.singbox.compose.data.MihomoProfileDraft
+import io.singbox.compose.data.MihomoProfileImporter
+import io.singbox.compose.data.MihomoProfileSummary
 import io.singbox.compose.data.NodeSortOrder
 import io.singbox.compose.data.ProxyProfile
 import io.singbox.compose.data.RoutingSettings
@@ -22,6 +25,10 @@ import io.singbox.compose.data.SubscriptionMerger
 import io.singbox.compose.data.UiSnapshot
 import io.singbox.compose.data.applyPersistence
 import io.singbox.compose.data.identityKey
+import io.singbox.compose.core.MihomoNative
+import io.singbox.compose.core.MihomoAssets
+import io.singbox.compose.data.ConfigRuntimeValues
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -122,6 +129,156 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    suspend fun importMihomoProfile(draft: MihomoProfileDraft): MihomoProfileSummary {
+        val url = draft.url.trim()
+        require(url.startsWith("https://")) { "完整 mihomo 配置必须使用 HTTPS 链接" }
+        val yaml = MihomoProfileImporter.download(url)
+        val snapshot = mutableSnapshot.value
+        validateImportedMihomo(yaml, snapshot.settings)
+        val now = System.currentTimeMillis()
+        val name = draft.name.trim().ifBlank {
+            io.singbox.compose.data.SubscriptionImporter.nameFromUrl(url)
+                .ifBlank { "mihomo 配置" }
+        }
+        val summary = MihomoProfileSummary(
+            id = UUID.randomUUID().toString(),
+            name = name,
+            url = url,
+            sha256 = MihomoProfileImporter.sha256(yaml),
+            addedAt = now,
+        )
+        withContext(Dispatchers.IO) {
+            repository.saveMihomoProfile(summary, yaml)
+        }
+        mutate(
+            transform = { current ->
+                current.copy(
+                    mihomoProfiles = current.mihomoProfiles + summary,
+                    selectedMihomoProfileId = summary.id,
+                    selectedProfileId = null,
+                )
+            },
+            commands = { _, after ->
+                listOf(
+                    AppPersistenceCommand.SaveMihomoProfiles(
+                        profiles = after.mihomoProfiles,
+                        selectedId = after.selectedMihomoProfileId,
+                    ),
+                )
+            },
+        )
+        return summary
+    }
+
+    suspend fun updateMihomoProfile(id: String): MihomoProfileSummary {
+        val existing = mutableSnapshot.value.mihomoProfiles.firstOrNull { it.id == id }
+            ?: error("找不到要更新的 mihomo 配置")
+        val yaml = MihomoProfileImporter.download(existing.url)
+        validateImportedMihomo(yaml, mutableSnapshot.value.settings)
+        val updated = existing.copy(
+            sha256 = MihomoProfileImporter.sha256(yaml),
+            updatedAt = System.currentTimeMillis(),
+        )
+        withContext(Dispatchers.IO) {
+            repository.saveMihomoProfile(updated, yaml)
+        }
+        mutate(
+            transform = { current ->
+                current.copy(
+                    mihomoProfiles = current.mihomoProfiles.map {
+                        if (it.id == id) updated else it
+                    },
+                )
+            },
+            commands = { _, after ->
+                listOf(
+                    AppPersistenceCommand.SaveMihomoProfiles(
+                        profiles = after.mihomoProfiles,
+                        selectedId = after.selectedMihomoProfileId,
+                    ),
+                )
+            },
+        )
+        return updated
+    }
+
+    fun selectMihomoProfile(id: String) {
+        if (mutableSnapshot.value.mihomoProfiles.none { it.id == id }) return
+        mutate(
+            transform = {
+                it.copy(
+                    selectedMihomoProfileId = id,
+                    selectedProfileId = null,
+                )
+            },
+            commands = { _, after ->
+                listOf(
+                    AppPersistenceCommand.SaveMihomoProfiles(
+                        profiles = after.mihomoProfiles,
+                        selectedId = after.selectedMihomoProfileId,
+                    ),
+                )
+            },
+        )
+    }
+
+    fun deleteMihomoProfile(id: String) {
+        mutate(
+            transform = { current ->
+                val remaining = current.mihomoProfiles.filterNot { it.id == id }
+                current.copy(
+                    mihomoProfiles = remaining,
+                    selectedMihomoProfileId = current.selectedMihomoProfileId
+                        ?.takeIf { it != id }
+                        ?: remaining.firstOrNull()?.id,
+                )
+            },
+            commands = { before, after ->
+                buildList {
+                    add(
+                        AppPersistenceCommand.SaveMihomoProfiles(
+                            profiles = after.mihomoProfiles,
+                            selectedId = after.selectedMihomoProfileId,
+                        ),
+                    )
+                    if (before.mihomoProfiles.any { it.id == id }) {
+                        add(AppPersistenceCommand.DeleteMihomoProfileFile(id))
+                    }
+                }
+            },
+        )
+    }
+
+    private suspend fun validateImportedMihomo(
+        yaml: String,
+        settings: AppSettings,
+    ) = withContext(Dispatchers.IO) {
+        val runtime = ConfigRuntimeValues.create(settings.proxyPort)
+        val home = MihomoAssets.ensure(getApplication())
+        MihomoNative.prepareProfile(
+            config = yaml,
+            home = home.absolutePath,
+            // Config parsing does not open the descriptor. A non-zero
+            // placeholder validates the VPN-specific native structure; the
+            // service replaces it with VpnService.Builder.establish().
+            tunFd = 1,
+            proxyPort = settings.proxyPort,
+            controllerPort = runtime.clashApiPort,
+            secret = runtime.clashApiSecret,
+            vpnMode = settings.runtimeMode == io.singbox.compose.data.RuntimeMode.VPN,
+            allowLan = settings.allowLan,
+            ipv6 = settings.ipv6Enabled,
+            overrideDns = settings.dnsOverrideEnabled,
+            directDns = settings.directDns,
+            remoteDns = settings.remoteDns,
+            stack = when (settings.tunImplementation) {
+                io.singbox.compose.data.TunImplementation.GVISOR -> "gvisor"
+                io.singbox.compose.data.TunImplementation.SYSTEM -> "system"
+                io.singbox.compose.data.TunImplementation.MIXED -> "mixed"
+            },
+        )
+    }
+
     fun updateLatencies(values: Map<String, Int>) {
         if (values.isEmpty()) return
         mutate(
@@ -187,6 +344,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 remoteDns = normalizedRemote,
             )
         }
+    }
+
+    fun setDnsOverrideEnabled(enabled: Boolean) {
+        updateSettings { it.copy(dnsOverrideEnabled = enabled) }
     }
 
     fun setRuntimeMode(mode: io.singbox.compose.data.RuntimeMode) {
@@ -324,16 +485,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun buildConfig(): ConfigBuildResult? = withContext(Dispatchers.IO) {
         val snapshot = mutableSnapshot.value
-        val profile = snapshot.selectedProfile ?: return@withContext null
+        val imported = snapshot.selectedMihomoProfile ?: return@withContext null
+        val yaml = repository.loadMihomoProfile(imported.id) ?: return@withContext null
         ConfigBuildResult(
-            config = ConfigBuilder.build(
-                profile,
-                snapshot.routing,
-                snapshot.settings,
-                snapshot.profiles,
-                snapshot.customRules,
-            ),
-            nodeName = profile.name,
+            config = yaml,
+            nodeName = imported.name,
+            externalMihomo = true,
         )
     }
 

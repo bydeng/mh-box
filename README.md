@@ -1,100 +1,89 @@
 # SBC-BOX
 
-独立 Android VPN 客户端，使用 Jetpack Compose、Material 3 和 Sagernet 官方 `libbox` 内核。
+SBC-BOX 是使用 Jetpack Compose、Material 3、Android `VpnService` 和 mihomo
+的独立 Android VPN 客户端。应用不生成节点、代理组或主分流规则；运行时只执行
+用户导入的完整 mihomo YAML 配置。
 
-## 当前功能
+## 外部配置
 
-- 莫兰迪浅色、深色和跟随系统三种主题
-- 首页连接与实时流量、节点管理、分流规则、统一设置页
-- 连接监视页：实时显示访问域名、对应节点和上下行流量，并按已连接/已断开分组
-- 节点星标收藏；收藏节点以紧凑列表显示在首页，可点击直接切换当前节点
-- 首页快捷入口显示当前节点、订阅名称和官方内核版本
-- 导入单条分享链接、Base64 订阅和 HTTPS 订阅
-- 节点页订阅分组；支持单个分组更新，首页可一次更新全部订阅并汇总结果
-- 应用代理：默认白名单，自动推荐已安装浏览器、Google 服务组件和常见国外应用，也可切换全部应用或黑名单
-- 应用分流首次进入时的应用列表读取授权引导
-- 完整已安装应用选择，修改代理规则后可自动重建 VPN
-- 全部节点真实链路测速，实时显示完成数量、进度、成功/失败和剩余数量
-- 紧凑节点列表，单屏可显示更多节点
-- Wi-Fi 过滤：连接指定 SSID 时自动停止 VPN
-- 自定义路由规则：内置参考配置的 AI、YouTube、Google、GitHub、OneDrive、Microsoft、Apple、Telegram、Steam 分类，可指定节点并一键更新
-- 智能 DNS：默认阿里 DoH 直连、Google DoH 代理、FakeDNS 与响应 IP 评估，仍可自定义地址
-- 运行模式：VPN、仅代理；TUN 支持 gVisor、System、Mixed
-- IPv6 开关：默认仅使用 IPv4 并在 TUN 内拦截 IPv6 旁路，可按需开启 IPv4/IPv6 双栈
-- 前台 1 秒流量刷新，后台自动降频；系统原生双按钮通知
-- 首次启动自动请求添加系统快捷设置磁贴
-- 中文、国内服务和国外域名分流规则，规则源固定到已审核提交，首次启动使用随包离线快照
-- 导航、设置、分流、节点操作和国旗均使用项目自绘的圆角矢量图标
-- 前台通知、实时网速和快捷设置磁贴
-- 从 GitHub 最新 Release 检查、下载并安装应用更新，安装前校验包名、版本与签名
+- 在“节点”或 FlClash 风格的“配置”页输入完整 Clash/mihomo YAML 的 HTTPS 链接。
+- 下载后先由锁定版本的 mihomo 解析器严格校验，再原子保存原始配置。
+- 可保存多个完整配置并按 Clash Verge 的方式启用、更新或删除。
+- 代理、策略组、规则、规则提供者、嗅探和 DNS 均由导入配置决定。
+- 旧版单节点订阅、收藏和规则数据仍保留且可读取，但不会覆盖或注入完整配置。
+- 配置中仅允许受管 home 目录内的相对本地资源路径；缺少本地规则文件会在导入
+  时直接报错，不会跳过。
 
-## 内核
+Android 适配层只接管运行环境所必需的内容：Mixed 端口、仅回环且随机的控制器
+端口/密钥、TUN 文件描述符、应用白名单/黑名单、IPv6 防旁路、前台服务、通知、
+磁贴、Wi-Fi 自动断开与状态展示。导入配置中的其他监听器或 `tunnels` 若无法在
+Android 生命周期内安全运行，会明确拒绝，而不是悄悄删除。
 
-- sing-box `1.14.9`
-- 官方提交 `45705f2fd5aaece9b64ee55802b5ec04e658c6a0`
-- AAR SHA-256：`d0e33811ace97b2f36e89ace2c48887dfed3cdbf0ef6d72de54568079f2eb62e`
-- 构建时使用官方要求的 `badlinkname,tfogo_checklinkname0` 链接标记
+## DNS
 
-重新构建官方内核：
+内置 DNS 覆写默认关闭。关闭时完整保留外部配置的 `dns`（包括
+`nameserver-policy` 的顺序）。开启时由内核适配层替换为智能 DNS：
+
+- 国内、私有及 Microsoft 中国例外走直连 DNS；
+- 国外域名和 FakeIP 过滤清单中的例外走远程 DNS；
+- 远程 DNS 附加到导入配置的首个代理/策略组，代理节点域名使用固定直连引导 DNS；
+- VPN 启用 FakeIP；关闭 IPv6 时同时设置 `ipv6: false`、移除 IPv6 FakeIP 范围，
+  并在主规则最前加入 `IP-CIDR,::/0,REJECT`。Android 仍捕获 IPv6 路由，避免绕过 VPN。
+
+可选 DNS 的 `.mrs` 来源、用途和校验值见
+[`docs/MIHOMO_RULE_MAPPING.md`](docs/MIHOMO_RULE_MAPPING.md)。
+
+## 内核与桥接
+
+- mihomo `v1.19.35`
+- 提交 `af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0`
+- 构建标签 `with_gvisor,cmfa`；`cmfa` 使用 Android 外部 TUN 文件描述符路径
+- 桥接方式：`gomobile bind` 生成 JNI/Java AAR，Go 侧调用官方
+  `executor.ParseWithBytes` / `hub.ApplyConfig`，不维护第二套代理实现
+- ABI：`arm64-v8a`
+- `gomobile`：Sagernet `v0.2.0-beta.2`（Go 1.27 构建所需）
+- NDK：`27.2.12479018`
+- `app/libs/mihomo-mobile.aar` SHA-256：
+  `402762659f8ea1ba0751de2badd3c13351c56b63a63166fb172f8028bfdea858`
+- 许可证：GPLv3，完整文本见 `THIRD_PARTY_NOTICES/mihomo-LICENSE.txt`
+
+从固定 Go 模块校验和重新生成 AAR：
 
 ```bash
-SING_BOX_DIR=/path/to/sing-box scripts/build-official-libbox.sh
+ANDROID_NDK_HOME=/path/to/ndk/27.2.12479018 scripts/build-mihomo-bridge.sh
 ```
 
-更新随包规则集：
+校验一份原生配置：
+
+```bash
+scripts/validate-native-config.sh config.yaml /path/to/managed-home
+```
+
+规则下载脚本只使用已审核的固定提交：
 
 ```bash
 scripts/update-rule-sets.sh
 ```
 
-更新官方内核：
+## 构建与测试
 
-GitHub Actions 每天检查 `SagerNet/sing-box` 的最新稳定版本。只有检测到更新的稳定内核时，才会拉取官方源码、构建 arm64 `libbox` 并更新内核版本、提交与 SHA-256 元数据；不会自动触发 APP APK 构建。
-
-## 构建
-
-环境要求：JDK 17、Android SDK 35、Android arm64-v8a。
+环境要求：JDK 17、Android SDK 35、Go 1.27.5、Android NDK 27.2。
 
 ```bash
+./gradlew testDebugUnitTest
+./gradlew lintDebug
 ./gradlew assembleDebug
 ./gradlew assembleRelease
 ```
 
-发布 APK 位于：
+桥接层使用与 APK 相同的 mihomo 模块版本执行真实解析测试：
 
-```text
-app/build/outputs/apk/release/app-release.apk
+```bash
+cd kernel/mihomo-bridge
+go test -tags 'with_gvisor,cmfa' ./mobile
 ```
 
-GitHub Actions 使用长期发布证书签名。仓库需要配置以下 Actions Secrets：
-
-- `SBC_SIGNING_KEYSTORE_BASE64`
-- `SBC_SIGNING_PASSWORD`
-
-所有正式 APK 必须使用同一证书签名，才能连续覆盖升级。
-
-GitHub Release 的“更新内容”会自动读取当前提交的标题和正文。提交代码时应写清楚本次修改，Release 页面会同步展示。
-
-## 已验证
-
-- Android 15 Pixel 6 arm64 模拟器冷启动
-- 节点链接导入与列表持久化
-- 节点收藏持久化、首页收藏卡片与点击切换
-- 系统 VPN 授权
-- 官方内核动态加载、规则集初始化和 `tun0` 建立
-- 正常断开，进程不退出，服务与 TUN 清理完成
-- 深色模式及状态栏可读性
-- 当前 Wi-Fi 读取和命中规则后自动断开
-- Android Lint 通过；R8 压缩发布 APK 可正常连接
-
-## 目录
-
-```text
-app/src/main/java/io/singbox/compose/core      VPN 服务与官方内核平台桥
-app/src/main/java/io/singbox/compose/data      节点、配置和持久化
-app/src/main/java/io/singbox/compose/ui        Compose 页面与主题
-app/src/main/assets/rules                     离线默认规则集
-app/libs/libbox.aar                            官方 arm64 内核
-```
-
-官方内核采用 GPLv3，许可证见 `THIRD_PARTY_NOTICES/sing-box-LICENSE.txt`。
+测试覆盖原生代理字段、配置引用、离线 `.mrs` 加载、缺失策略拒绝、受管路径、
+Android 接管字段、DNS 覆写开关及 IPv6 防旁路。GitHub Actions 在组装 APK 前
+从固定源码重建 `mihomo-mobile.aar`，不下载第三方预编译内核，也不自动追随
+mihomo 上游分支。

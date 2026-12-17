@@ -76,9 +76,9 @@ fun FlClashMainScreen(
             connection.status == VpnStatus.CONNECTING
         ) {
             ServiceController.stop(context)
-        } else if (snapshot.selectedProfile == null) {
+        } else if (snapshot.selectedMihomoProfile == null) {
             scope.launch {
-                snackbar.showSnackbar("请先导入并选择一个节点")
+                snackbar.showSnackbar("请先导入并启用一个 mihomo 配置")
             }
             tab = FlClashTab.PROXIES
         } else {

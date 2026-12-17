@@ -189,9 +189,9 @@ fun SingBoxApp(
                                     connection.status == VpnStatus.CONNECTING
                                 ) {
                                     ServiceController.stop(context)
-                                } else if (snapshot.selectedProfile == null) {
+                                } else if (snapshot.selectedMihomoProfile == null) {
                                     scope.launch {
-                                        snackbar.showSnackbar("请先导入并选择一个节点")
+                                        snackbar.showSnackbar("请先导入并启用一个 mihomo 配置")
                                     }
                                     navigateTo(AppTab.NODES)
                                 } else {
@@ -206,6 +206,9 @@ fun SingBoxApp(
                         )
                         AppTab.NODES -> NodesScreen(
                             snapshot = snapshot,
+                            externalProfiles = {
+                                ExternalMihomoProfilesCard(snapshot, actions)
+                            },
                             onSelect = actions.onSelectProfile,
                             onDelete = actions.onDeleteProfile,
                             onLatencies = actions.onLatencies,
@@ -244,6 +247,7 @@ fun SingBoxApp(
                             onConfirmAppListAccess = actions.onConfirmAppListAccess,
                             onBlockedWifi = actions.onBlockedWifi,
                             onDnsSettings = actions.onDnsSettings,
+                            onDnsOverrideEnabled = actions.onDnsOverrideEnabled,
                             onRuntimeMode = actions.onRuntimeMode,
                             onTunMode = actions.onTunMode,
                             onIpv6 = actions.onIpv6,

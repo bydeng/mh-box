@@ -1,0 +1,14 @@
+mixed-port: 2080
+mode: rule
+proxies:
+  - name: "node-fixture"
+    type: socks5
+    server: "example.com"
+    port: 1080
+proxy-groups:
+  - name: "proxy"
+    type: select
+    proxies:
+      - "node-fixture"
+rules:
+  - "DOMAIN,example.com,missing-policy"

@@ -64,7 +64,16 @@ internal fun FlClashDashboard(
     val traffic by ConnectionStateBus.traffic.collectAsStateWithLifecycle()
     val latency by LatencyTestBus.state.collectAsStateWithLifecycle()
     val colors = FlClashColors
-    val selected = snapshot.selectedProfile
+    val selected = snapshot.selectedProfile ?: snapshot.selectedMihomoProfile?.let { profile ->
+        io.singbox.compose.data.ProxyProfile(
+            id = "external:${profile.id}",
+            name = profile.name,
+            type = io.singbox.compose.data.ProxyType.CUSTOM,
+            host = "",
+            port = 0,
+            outbound = "{}",
+        )
+    }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(connection.status, connection.startedAt) {
         while (connection.status == VpnStatus.CONNECTED) {

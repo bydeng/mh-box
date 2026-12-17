@@ -1,0 +1,156 @@
+mixed-port: 2080
+allow-lan: false
+bind-address: "127.0.0.1"
+mode: rule
+log-level: warning
+ipv6: false
+external-controller: "127.0.0.1:19097"
+secret: "fixture-secret"
+unified-delay: true
+geodata-mode: false
+geo-auto-update: false
+profile:
+  store-selected: false
+  store-fake-ip: false
+sniffer:
+  enable: true
+  force-dns-mapping: true
+  parse-pure-ip: true
+  override-destination: false
+  sniff:
+    HTTP:
+      ports:
+        - "80"
+      override-destination: true
+    TLS:
+      ports:
+        - "443"
+    QUIC:
+      ports:
+        - "443"
+proxies:
+  - name: "node-fixture"
+    type: "socks5"
+    server: "example.com"
+    port: 1080
+    udp: true
+proxy-groups:
+  - name: "proxy"
+    type: "select"
+    proxies:
+      - "node-fixture"
+rules:
+  - "IP-CIDR,::/0,REJECT"
+  - "RULE-SET,ads,REJECT"
+  - "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve"
+  - "DOMAIN-SUFFIX,local,DIRECT"
+  - "RULE-SET,dns-private,DIRECT"
+  - "RULE-SET,dns-ms-cn,DIRECT"
+  - "RULE-SET,bilibili,DIRECT"
+  - "AND,((RULE-SET,youtube),(NETWORK,UDP),(DST-PORT,443)),REJECT"
+  - "RULE-SET,dns-not-cn,proxy"
+  - "RULE-SET,cn-domain,DIRECT"
+  - "RULE-SET,cn-ip,DIRECT"
+rule-providers:
+  ads:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/76807ccacb0c5fa7fbaabd3653bd1b1071c7dc08/geo/geosite/category-ads-all.mrs"
+    path: "rules/mrs/geosite-category-ads-all.mrs"
+    interval: 604800
+    proxy: "proxy"
+  dns-private:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/76807ccacb0c5fa7fbaabd3653bd1b1071c7dc08/geo/geosite/private.mrs"
+    path: "rules/mrs/geosite-private.mrs"
+    interval: 604800
+    proxy: "proxy"
+  cn-domain:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/76807ccacb0c5fa7fbaabd3653bd1b1071c7dc08/geo/geosite/cn.mrs"
+    path: "rules/mrs/geosite-cn.mrs"
+    interval: 604800
+    proxy: "proxy"
+  cn-ip:
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/76807ccacb0c5fa7fbaabd3653bd1b1071c7dc08/geo/geoip/cn.mrs"
+    path: "rules/mrs/geoip-cn.mrs"
+    interval: 604800
+    proxy: "proxy"
+  bilibili:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/76807ccacb0c5fa7fbaabd3653bd1b1071c7dc08/geo/geosite/bilibili.mrs"
+    path: "rules/mrs/geosite-bilibili.mrs"
+    interval: 604800
+    proxy: "proxy"
+  youtube:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/76807ccacb0c5fa7fbaabd3653bd1b1071c7dc08/geo/geosite/youtube.mrs"
+    path: "rules/mrs/geosite-youtube.mrs"
+    interval: 604800
+    proxy: "proxy"
+  dns-ms-cn:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/76807ccacb0c5fa7fbaabd3653bd1b1071c7dc08/geo/geosite/microsoft@cn.mrs"
+    path: "rules/mrs/geosite-microsoft@cn.mrs"
+    interval: 604800
+    proxy: "proxy"
+  dns-not-cn:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/76807ccacb0c5fa7fbaabd3653bd1b1071c7dc08/geo/geosite/geolocation-!cn.mrs"
+    path: "rules/mrs/geosite-geolocation-!cn.mrs"
+    interval: 604800
+    proxy: "proxy"
+  fakeip-cn:
+    type: file
+    behavior: classical
+    format: text
+    path: "rules/fakeipfilter-cn.list"
+  fakeip-foreign:
+    type: file
+    behavior: classical
+    format: text
+    path: "rules/fakeipfilter-!cn.list"
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.19.0.0/16
+  fake-ip-filter-mode: rule
+  fake-ip-filter:
+    - "RULE-SET,fakeip-cn,real-ip"
+    - "RULE-SET,fakeip-foreign,real-ip"
+  default-nameserver:
+    - "223.5.5.5"
+  proxy-server-nameserver:
+    - "223.5.5.5"
+  nameserver:
+    - "https://8.8.8.8/dns-query#proxy"
+  nameserver-policy:
+    "+.local": "system"
+    "rule-set:bilibili": "https://223.5.5.5/dns-query"
+    "rule-set:dns-ms-cn": "https://223.5.5.5/dns-query"
+    "rule-set:cn-domain": "https://223.5.5.5/dns-query"
+    "rule-set:dns-private": "https://223.5.5.5/dns-query"
+    "rule-set:fakeip-cn": "https://223.5.5.5/dns-query"
+    "rule-set:fakeip-foreign": "https://8.8.8.8/dns-query#proxy"
+    "rule-set:dns-not-cn": "https://8.8.8.8/dns-query#proxy"
+  cache-max-size: 8192
+  cache-algorithm: arc
+tun:
+  enable: false

@@ -35,6 +35,15 @@ internal sealed interface AppPersistenceCommand {
         val rules: List<CustomRouteRule>,
     ) : AppPersistenceCommand
 
+    data class SaveMihomoProfiles(
+        val profiles: List<MihomoProfileSummary>,
+        val selectedId: String?,
+    ) : AppPersistenceCommand
+
+    data class DeleteMihomoProfileFile(
+        val id: String,
+    ) : AppPersistenceCommand
+
     data class DeleteRuleFile(
         val path: String,
     ) : AppPersistenceCommand
@@ -66,6 +75,12 @@ internal fun AppRepository.applyPersistence(command: AppPersistenceCommand) {
         }
         is AppPersistenceCommand.SaveCustomRules -> {
             saveCustomRules(command.rules)
+        }
+        is AppPersistenceCommand.SaveMihomoProfiles -> {
+            saveMihomoProfiles(command.profiles, command.selectedId)
+        }
+        is AppPersistenceCommand.DeleteMihomoProfileFile -> {
+            deleteMihomoProfileFile(command.id)
         }
         is AppPersistenceCommand.DeleteRuleFile -> {
             runCatching { File(command.path).delete() }

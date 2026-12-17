@@ -103,7 +103,7 @@ class BuiltInRuleCatalogTest {
         assertEquals("AI", ai.name)
         assertEquals(RuleSources.ai, ai.sourceUrl)
         assertEquals("files/builtin-ai.srs", ai.localPath)
-        assertEquals(RuleSetFormat.BINARY, ai.format)
+        assertEquals(RuleSetFormat.MRS, ai.format)
         assertEquals("node-hk", ai.targetProfileId)
         assertEquals(10, ai.addedAt)
 
@@ -138,6 +138,6 @@ class BuiltInRuleCatalogTest {
 
         assertEquals(once, twice)
         assertEquals(8, twice.size)
-        assertTrue(twice.all { "/raw/refs/heads/${RuleSources.META_RULES_BRANCH}/" in it.sourceUrl })
+        assertTrue(twice.all { RuleSources.META_RULES_COMMIT in it.sourceUrl })
     }
 }

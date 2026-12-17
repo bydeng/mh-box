@@ -1,0 +1,704 @@
+package io.singbox.compose.core
+
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.VpnService
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import android.os.ParcelFileDescriptor
+import android.os.ResultReceiver
+import android.util.Log
+import androidx.core.content.IntentCompat
+import io.singbox.compose.data.ActiveServiceRecord
+import io.singbox.compose.data.AppNetworking
+import io.singbox.compose.data.AppProxyMode
+import io.singbox.compose.data.AppRepository
+import io.singbox.compose.data.AppSettings
+import io.singbox.compose.data.CacheManager
+import io.singbox.compose.data.ConfigBuilder
+import io.singbox.compose.data.ConfigRuntimeValues
+import io.singbox.compose.data.RuntimeMode
+import io.singbox.compose.data.TrafficSnapshot
+import io.singbox.compose.data.TunImplementation
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.URL
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Android lifecycle and status adapter for the single mihomo engine.
+ *
+ * Complete routing/DNS configuration comes from the imported profile. This
+ * service owns only Android concerns: VpnService routes and package selection,
+ * the TUN descriptor, foreground lifecycle, Wi-Fi stop policy, core cleanup,
+ * and conversion of controller snapshots into existing UI state.
+ */
+class MihomoVpnService : VpnService() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val repository by lazy { AppRepository(applicationContext) }
+    private val stopping = AtomicBoolean(false)
+    private val desiredRunning = AtomicBoolean(false)
+    private val lifecycleRequest = AtomicLong(0)
+    private val lifecycleMutex = Mutex()
+
+    private var tunInterface: ParcelFileDescriptor? = null
+    private var coreStarted = false
+    private var activeRawConfig = ""
+    private var activeNodeName = ""
+    private var activeExternalMihomo = false
+    private var controllerPort = 0
+    private var controllerSecret = ""
+    private var pollJob: Job? = null
+    private var latencyJob: Job? = null
+    private var lastUploadTotal = -1L
+    private var lastDownloadTotal = -1L
+    private val previousConnections = linkedMapOf<String, ConnectionInfo>()
+    private val connectionEvents = ConnectionEventTracker()
+    @Volatile
+    private var blockedWifiSsids: Set<String> = emptySet()
+    private var wifiNetworkCallback: ConnectivityManager.NetworkCallback? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        VpnNotification.createChannel(this)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ServiceController.ACTION_STOP -> {
+                requestStop("")
+                return START_NOT_STICKY
+            }
+            ServiceController.ACTION_RESTART,
+            ServiceController.ACTION_START,
+            -> {
+                val config = intent.getStringExtra(ServiceController.EXTRA_CONFIG)
+                if (config.isNullOrBlank()) {
+                    failAndStop("没有可用的 mihomo 配置")
+                    return START_NOT_STICKY
+                }
+                val nodeName = intent.getStringExtra(ServiceController.EXTRA_NODE_NAME).orEmpty()
+                val external = intent.getBooleanExtra(
+                    ServiceController.EXTRA_EXTERNAL_MIHOMO,
+                    false,
+                )
+                if (coreStarted && config == activeRawConfig && external == activeExternalMihomo) {
+                    return START_STICKY
+                }
+                queueStart(config, nodeName, external)
+            }
+            ServiceController.ACTION_TEST_LATENCY -> startLatencyTest()
+            ServiceController.ACTION_CLOSE_CONNECTIONS -> closeAllConnections()
+            ServiceController.ACTION_CLEAR_CACHE -> handleClearCache(intent)
+            null -> repository.loadActiveService()?.let { active ->
+                val restored = if (active.externalMihomo &&
+                    active.config.startsWith(ACTIVE_PROFILE_PREFIX)
+                ) {
+                    repository.loadMihomoProfile(active.config.removePrefix(ACTIVE_PROFILE_PREFIX))
+                } else {
+                    active.config
+                }
+                if (restored.isNullOrBlank()) {
+                    repository.clearActiveService()
+                    stopSelf()
+                } else {
+                    queueStart(restored, active.nodeName, active.externalMihomo)
+                }
+            } ?: stopSelf()
+        }
+        return START_STICKY
+    }
+
+    override fun onRevoke() {
+        requestStop("")
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        desiredRunning.set(false)
+        lifecycleRequest.incrementAndGet()
+        scope.cancel()
+        runBlocking {
+            lifecycleMutex.withLock { shutdownCore() }
+        }
+        val status = ConnectionStateBus.state.value.status
+        if (status == VpnStatus.CONNECTING || status == VpnStatus.CONNECTED) {
+            ConnectionStateBus.setDisconnected("VPN 服务已停止")
+        }
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = super.onBind(intent)
+
+    private fun queueStart(rawConfig: String, nodeName: String, externalMihomo: Boolean) {
+        desiredRunning.set(true)
+        stopping.set(false)
+        ConnectionsBus.clear()
+        connectionEvents.clear()
+        previousConnections.clear()
+        lastUploadTotal = -1L
+        lastDownloadTotal = -1L
+        val persistedConfig = if (externalMihomo) {
+            repository.load().selectedMihomoProfileId?.let { "$ACTIVE_PROFILE_PREFIX$it" }
+                ?: rawConfig
+        } else {
+            rawConfig
+        }
+        repository.saveActiveService(persistedConfig, nodeName, externalMihomo)
+        ConnectionStateBus.setConnecting(nodeName)
+        startInForeground()
+        val request = lifecycleRequest.incrementAndGet()
+        scope.launch {
+            lifecycleMutex.withLock {
+                if (!isCurrentRequest(request)) return@withLock
+                shutdownCore()
+                if (!isCurrentRequest(request)) return@withLock
+                startCore(rawConfig, nodeName, externalMihomo, request)
+            }
+        }
+    }
+
+    private fun isCurrentRequest(request: Long): Boolean =
+        request == lifecycleRequest.get() && desiredRunning.get() && !stopping.get()
+
+    private suspend fun startCore(
+        rawConfig: String,
+        nodeName: String,
+        externalMihomo: Boolean,
+        request: Long,
+    ) {
+        try {
+            val snapshot = repository.load()
+            val settings = snapshot.settings
+            val home = MihomoAssets.ensure(this)
+            val runtime = ConfigRuntimeValues.create(settings.proxyPort)
+            val stack = when (settings.tunImplementation) {
+                TunImplementation.GVISOR -> "gvisor"
+                TunImplementation.SYSTEM -> "system"
+                TunImplementation.MIXED -> "mixed"
+            }
+            val vpnMode = settings.runtimeMode == RuntimeMode.VPN
+            require(externalMihomo) {
+                "旧版内部节点配置已停用，请在节点/配置页导入完整 mihomo 链接"
+            }
+            // Validate and normalize before opening a TUN. Parsing does not
+            // consume the descriptor, so a placeholder proves the profile is
+            // valid without leaking an interface on failure.
+            var normalized = MihomoNative.prepareProfile(
+                config = rawConfig,
+                home = home.absolutePath,
+                tunFd = if (vpnMode) 1 else 0,
+                proxyPort = settings.proxyPort,
+                controllerPort = runtime.clashApiPort,
+                secret = runtime.clashApiSecret,
+                vpnMode = vpnMode,
+                allowLan = settings.allowLan,
+                ipv6 = settings.ipv6Enabled,
+                overrideDns = settings.dnsOverrideEnabled,
+                directDns = settings.directDns,
+                remoteDns = settings.remoteDns,
+                stack = stack,
+            )
+            checkProxyPortAvailable(settings)
+            if (vpnMode) {
+                tunInterface = establishTun(settings, nodeName)
+            }
+            var pendingEngineFd = 0
+            try {
+                if (vpnMode) {
+                    // sing-tun owns and closes the descriptor it receives.
+                    // Hand it a duplicate so closing the VpnService owner after
+                    // native shutdown cannot close the same number twice.
+                    val duplicate = tunInterface?.dup()
+                        ?: error("无法复制 TUN 文件描述符")
+                    pendingEngineFd = duplicate.detachFd()
+                }
+                normalized = MihomoNative.prepareProfile(
+                    config = rawConfig,
+                    home = home.absolutePath,
+                    tunFd = pendingEngineFd,
+                    proxyPort = settings.proxyPort,
+                    controllerPort = runtime.clashApiPort,
+                    secret = runtime.clashApiSecret,
+                    vpnMode = vpnMode,
+                    allowLan = settings.allowLan,
+                    ipv6 = settings.ipv6Enabled,
+                    overrideDns = settings.dnsOverrideEnabled,
+                    directDns = settings.directDns,
+                    remoteDns = settings.remoteDns,
+                    stack = stack,
+                )
+                MihomoNative.start(normalized, home.absolutePath)
+                // Ownership has transferred to sing-tun, which closes it in
+                // MihomoNative.stop().
+                pendingEngineFd = 0
+            } finally {
+                if (pendingEngineFd > 0) {
+                    runCatching {
+                        ParcelFileDescriptor.adoptFd(pendingEngineFd).close()
+                    }
+                }
+            }
+            if (!isCurrentRequest(request)) {
+                shutdownCore()
+                return
+            }
+            activeRawConfig = rawConfig
+            activeNodeName = nodeName
+            activeExternalMihomo = externalMihomo
+            controllerPort = runtime.clashApiPort
+            controllerSecret = runtime.clashApiSecret
+            AppNetworking.setMixedProxyPort(settings.proxyPort)
+            coreStarted = true
+            ConnectionStateBus.setConnected(nodeName)
+            VpnNotification.update(this)
+            startWifiGuard()
+            startControllerPolling()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            if (!isCurrentRequest(request)) return
+            failAndStop(error.message ?: error.javaClass.simpleName)
+        }
+    }
+
+    private fun establishTun(
+        settings: AppSettings,
+        nodeName: String,
+    ): ParcelFileDescriptor {
+        require(
+            settings.appProxyMode != AppProxyMode.INCLUDE || settings.appPackages.isNotEmpty(),
+        ) { "白名单模式下请至少选择一个应用" }
+        val builder = Builder()
+            .setSession("SBC-BOX · ${nodeName.ifBlank { "mihomo" }}")
+            .setMtu(9000)
+            .addAddress("172.19.0.1", 30)
+            // Keep IPv6 captured even when disabled. mihomo rejects it before
+            // routing, preventing Android from sending it around the VPN.
+            .addAddress("fdfe:dcba:9876::1", 126)
+            .addDnsServer("172.19.0.2")
+            .addRoute("0.0.0.0", 0)
+            .addRoute("::", 0)
+
+        when (settings.appProxyMode) {
+            AppProxyMode.INCLUDE -> {
+                var count = 0
+                settings.appPackages.forEach { packageName ->
+                    runCatching { builder.addAllowedApplication(packageName) }
+                        .onSuccess { count++ }
+                        .onFailure { error ->
+                            if (error !is android.content.pm.PackageManager.NameNotFoundException) {
+                                throw IllegalStateException("无法加入白名单应用 $packageName", error)
+                            }
+                        }
+                }
+                check(count > 0) { "白名单应用均已卸载，请重新选择" }
+                runCatching { builder.addDisallowedApplication(packageName) }
+            }
+            AppProxyMode.EXCLUDE -> {
+                (settings.appPackages + packageName).distinct().forEach {
+                    runCatching { builder.addDisallowedApplication(it) }
+                }
+            }
+            AppProxyMode.ALL -> runCatching { builder.addDisallowedApplication(packageName) }
+        }
+        val network = getSystemService(ConnectivityManager::class.java).activeNetwork
+        network?.let { builder.setUnderlyingNetworks(arrayOf(it)) }
+        return builder.establish()
+            ?: throw IllegalStateException("VPN 建立失败，请检查是否已有其他 VPN 运行")
+    }
+
+    private fun checkProxyPortAvailable(settings: AppSettings) {
+        try {
+            if (settings.allowLan) {
+                ServerSocket().use { socket ->
+                    socket.reuseAddress = false
+                    socket.bind(InetSocketAddress(settings.proxyPort))
+                }
+            } else {
+                ServerSocket().use { socket ->
+                    socket.reuseAddress = false
+                    socket.bind(
+                        InetSocketAddress(
+                            InetAddress.getByName(AppNetworking.MIXED_PROXY_HOST),
+                            settings.proxyPort,
+                        ),
+                    )
+                }
+            }
+        } catch (error: Exception) {
+            throw IllegalStateException(
+                "Mixed 代理端口 ${settings.proxyPort} 不可用：${error.message ?: "端口被占用"}",
+                error,
+            )
+        }
+    }
+
+    private fun startControllerPolling() {
+        pollJob?.cancel()
+        pollJob = scope.launch {
+            var consecutiveFailures = 0
+            while (isActive && coreStarted && !stopping.get()) {
+                runCatching { pollController() }
+                    .onSuccess { consecutiveFailures = 0 }
+                    .onFailure {
+                        consecutiveFailures++
+                        Log.w(TAG, "mihomo controller poll failed: ${it.message}")
+                    }
+                if (consecutiveFailures >= 5) {
+                    failAndStop("mihomo 控制器连续无响应，VPN 已停止")
+                    break
+                }
+                delay(if (AppForegroundState.isForeground) 1_000L else 5_000L)
+            }
+        }
+    }
+
+    private fun pollController() {
+        val body = controllerRequest("GET", "/connections")
+        val root = JSONObject(body)
+        val upload = root.optLong("uploadTotal", 0).coerceAtLeast(0)
+        val download = root.optLong("downloadTotal", 0).coerceAtLeast(0)
+        if (lastUploadTotal >= 0) {
+            ConnectionStateBus.updateTraffic(
+                TrafficSnapshot(
+                    uplink = (upload - lastUploadTotal).coerceAtLeast(0),
+                    downlink = (download - lastDownloadTotal).coerceAtLeast(0),
+                ),
+            )
+        }
+        lastUploadTotal = upload
+        lastDownloadTotal = download
+
+        val current = linkedMapOf<String, ConnectionInfo>()
+        val connections = root.optJSONArray("connections") ?: JSONArray()
+        for (index in 0 until connections.length()) {
+            val item = connections.optJSONObject(index) ?: continue
+            val id = item.optString("id").takeIf(String::isNotBlank) ?: continue
+            val info = connectionInfo(item, id)
+            current[id] = info
+            connectionEvents.upsert(info)
+        }
+        previousConnections.forEach { (id, previous) ->
+            if (id !in current) {
+                connectionEvents.close(id, previous, System.currentTimeMillis())
+            }
+        }
+        previousConnections.clear()
+        previousConnections.putAll(current)
+        ConnectionsBus.update(connectionEvents.snapshot())
+    }
+
+    private fun connectionInfo(item: JSONObject, id: String): ConnectionInfo {
+        val metadata = item.optJSONObject("metadata") ?: JSONObject()
+        val chains = (item.optJSONArray("chains") ?: JSONArray()).stringsOrEmpty()
+        val destinationIp = metadata.optString("destinationIP")
+        val destinationPort = metadata.optInt("destinationPort")
+        val destination = if (destinationIp.isNotBlank() && destinationPort > 0) {
+            if (':' in destinationIp) "[$destinationIp]:$destinationPort" else "$destinationIp:$destinationPort"
+        } else {
+            destinationIp
+        }
+        val host = listOf(
+            metadata.optString("host"),
+            metadata.optString("sniffHost"),
+            destinationIp,
+        ).firstOrNull(String::isNotBlank).orEmpty().ifBlank { "未知目标" }
+        val node = chains.lastOrNull().orEmpty().ifBlank {
+            chains.firstOrNull().orEmpty().ifBlank { "当前节点" }
+        }
+        val ruleType = item.optString("rule")
+        val rulePayload = item.optString("rulePayload")
+        return ConnectionInfo(
+            id = id,
+            host = host,
+            destination = destination,
+            network = metadata.optString("network"),
+            protocol = metadata.optString("type"),
+            nodeName = when {
+                node.equals("DIRECT", true) -> "直连"
+                node.equals("REJECT", true) -> "拦截"
+                else -> node.ifBlank { activeNodeName }
+            },
+            uploadBytes = item.optLong("upload", 0).coerceAtLeast(0),
+            downloadBytes = item.optLong("download", 0).coerceAtLeast(0),
+            createdAt = runCatching { Instant.parse(item.optString("start")).toEpochMilli() }
+                .getOrDefault(System.currentTimeMillis()),
+            connected = true,
+            rule = listOf(ruleType, rulePayload).filter(String::isNotBlank).joinToString(","),
+            direct = node.equals("DIRECT", true),
+        )
+    }
+
+    private fun controllerRequest(method: String, path: String): String {
+        val connection = URL("http://127.0.0.1:$controllerPort$path")
+            .openConnection() as HttpURLConnection
+        connection.requestMethod = method
+        connection.connectTimeout = 3_000
+        connection.readTimeout = 5_000
+        connection.setRequestProperty("Authorization", "Bearer $controllerSecret")
+        connection.setRequestProperty("Accept", "application/json")
+        try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                    check(output.size() <= MAX_CONTROLLER_RESPONSE_BYTES) {
+                        "mihomo 控制器响应过大"
+                    }
+                }
+                output.toString(StandardCharsets.UTF_8.name())
+            }.orEmpty()
+            if (code !in 200..299) error(body.ifBlank { "控制器 HTTP $code" })
+            return body
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun closeAllConnections() {
+        if (!coreStarted || stopping.get()) return
+        scope.launch {
+            runCatching { controllerRequest("DELETE", "/connections") }
+                .onFailure { Log.w(TAG, "Close all connections failed: ${it.message}") }
+        }
+    }
+
+    private fun startLatencyTest() {
+        val state = LatencyTestBus.state.value
+        val ids = state.expectedProfileIds.toList()
+        if (!coreStarted || ids.isEmpty()) {
+            LatencyTestBus.fail("请先连接并选择要测速的节点")
+            return
+        }
+        latencyJob?.cancel()
+        latencyJob = scope.launch {
+            ids.forEach { profileId ->
+                val tag = ConfigBuilder.profileNodeTag(profileId)
+                val encodedTag = URLEncoder.encode(tag, StandardCharsets.UTF_8.name())
+                val encodedUrl = URLEncoder.encode(LATENCY_TEST_URL, StandardCharsets.UTF_8.name())
+                runCatching {
+                    controllerRequest(
+                        "GET",
+                        "/proxies/$encodedTag/delay?url=$encodedUrl&timeout=5000",
+                    )
+                }.onSuccess { body ->
+                    val delay = JSONObject(body).optInt("delay")
+                    LatencyTestBus.update(state.runId, profileId, delay)
+                }.onFailure {
+                    LatencyTestBus.failNode(
+                        state.runId,
+                        profileId,
+                        it.message ?: "连接失败",
+                    )
+                }
+            }
+            LatencyTestBus.finish(state.runId)
+        }
+    }
+
+    private fun handleClearCache(intent: Intent) {
+        val receiver = IntentCompat.getParcelableExtra(
+            intent,
+            ServiceController.EXTRA_RESULT_RECEIVER,
+            ResultReceiver::class.java,
+        )
+        scope.launch {
+            var filesRemoved = 0
+            var bytesFreed = 0L
+            var errorMessage: String? = null
+            lifecycleMutex.withLock {
+                val request = lifecycleRequest.get()
+                val resume = coreStarted && desiredRunning.get() && !stopping.get()
+                val raw = activeRawConfig
+                val name = activeNodeName
+                val external = activeExternalMihomo
+                shutdownCore()
+                val result = runCatching { CacheManager.clear(applicationContext) }
+                    .onFailure { errorMessage = it.message ?: it.javaClass.simpleName }
+                    .getOrNull()
+                if (result != null) {
+                    filesRemoved = result.filesRemoved
+                    bytesFreed = result.bytesFreed
+                }
+                if (resume && request == lifecycleRequest.get() && desiredRunning.get()) {
+                    startCore(raw, name, external, request)
+                }
+            }
+            receiver?.send(
+                0,
+                Bundle().apply {
+                    putInt(ServiceController.EXTRA_CACHE_FILES_REMOVED, filesRemoved)
+                    putLong(ServiceController.EXTRA_CACHE_BYTES_FREED, bytesFreed)
+                    putString(ServiceController.EXTRA_CACHE_ERROR, errorMessage)
+                },
+            )
+        }
+    }
+
+    private fun requestStop(message: String) {
+        if (stopping.getAndSet(true)) return
+        desiredRunning.set(false)
+        repository.clearActiveService()
+        val request = lifecycleRequest.incrementAndGet()
+        ConnectionStateBus.setDisconnected(message)
+        scope.launch {
+            lifecycleMutex.withLock {
+                if (request != lifecycleRequest.get()) return@withLock
+                shutdownCore()
+                if (request != lifecycleRequest.get() || desiredRunning.get()) return@withLock
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
+    }
+
+    private fun failAndStop(message: String) {
+        Log.e(TAG, "VPN stopped with error: $message")
+        if (stopping.getAndSet(true)) return
+        desiredRunning.set(false)
+        repository.clearActiveService()
+        ConnectionStateBus.setError(message)
+        runCatching { VpnNotification.update(this) }
+        val request = lifecycleRequest.incrementAndGet()
+        scope.launch {
+            lifecycleMutex.withLock {
+                if (request != lifecycleRequest.get()) return@withLock
+                shutdownCore()
+                if (request != lifecycleRequest.get() || desiredRunning.get()) return@withLock
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
+    }
+
+    private fun shutdownCore() {
+        stopWifiGuard()
+        pollJob?.cancel()
+        pollJob = null
+        latencyJob?.cancel()
+        latencyJob = null
+        if (coreStarted || MihomoNative.runCatchingIsRunning()) {
+            runCatching { MihomoNative.stop() }
+                .onFailure { Log.e(TAG, "mihomo stop failed", it) }
+        }
+        runCatching { tunInterface?.close() }
+        tunInterface = null
+        coreStarted = false
+        controllerPort = 0
+        controllerSecret = ""
+        AppNetworking.setMixedProxyPort(AppNetworking.DEFAULT_MIXED_PROXY_PORT)
+        activeRawConfig = ""
+        activeNodeName = ""
+        activeExternalMihomo = false
+        previousConnections.clear()
+        connectionEvents.clear()
+        ConnectionsBus.clear()
+        ConnectionStateBus.updateTraffic(TrafficSnapshot())
+    }
+
+    private fun MihomoNative.runCatchingIsRunning(): Boolean =
+        runCatching { isRunning() }.getOrDefault(false)
+
+    private fun startWifiGuard() {
+        stopWifiGuard()
+        blockedWifiSsids = repository.loadBlockedWifiSsids()
+        if (blockedWifiSsids.isEmpty()) return
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = checkWifiRule()
+            override fun onCapabilitiesChanged(
+                network: Network,
+                networkCapabilities: NetworkCapabilities,
+            ) {
+                if (networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    checkWifiRule(WifiSsidReader.fromCapabilities(networkCapabilities)?.ssid)
+                }
+            }
+        }
+        runCatching {
+            connectivity.registerNetworkCallback(
+                NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .build(),
+                callback,
+            )
+            wifiNetworkCallback = callback
+            checkWifiRule()
+        }
+    }
+
+    private fun checkWifiRule(ssid: String? = null) {
+        if (stopping.get() || !coreStarted || blockedWifiSsids.isEmpty()) return
+        val current = ssid ?: WifiSsidReader.currentSsid(this) ?: return
+        if (current in blockedWifiSsids) {
+            requestStop("已连接 $current，VPN 已按 Wi-Fi 规则停止")
+        }
+    }
+
+    private fun stopWifiGuard() {
+        blockedWifiSsids = emptySet()
+        wifiNetworkCallback?.let { callback ->
+            runCatching {
+                getSystemService(ConnectivityManager::class.java)
+                    .unregisterNetworkCallback(callback)
+            }
+        }
+        wifiNetworkCallback = null
+    }
+
+    private fun startInForeground() {
+        val notification = VpnNotification.build(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                VpnNotification.NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            )
+        } else {
+            startForeground(VpnNotification.NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun JSONArray.stringsOrEmpty(): List<String> =
+        (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }
+
+    private companion object {
+        const val TAG = "MihomoVpnService"
+        const val MAX_CONTROLLER_RESPONSE_BYTES = 8 * 1024 * 1024
+        const val LATENCY_TEST_URL = "https://www.gstatic.com/generate_204"
+        const val ACTIVE_PROFILE_PREFIX = "@mihomo-profile:"
+    }
+}

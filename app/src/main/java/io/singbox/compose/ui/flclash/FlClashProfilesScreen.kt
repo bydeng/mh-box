@@ -45,6 +45,7 @@ import io.singbox.compose.data.RoutingMode
 import io.singbox.compose.data.RuleDownloader
 import io.singbox.compose.data.UiSnapshot
 import io.singbox.compose.ui.RegionBadge
+import io.singbox.compose.ui.ExternalMihomoProfilesCard
 import io.singbox.compose.ui.compactDisplayName
 import io.singbox.compose.ui.sortNodeProfiles
 import io.singbox.compose.ui.withoutNodeFlagEmoji
@@ -138,6 +139,10 @@ internal fun FlClashProfilesScreen(
                     filled = true,
                 )
             }
+        }
+
+        item(key = "external-mihomo-profiles") {
+            ExternalMihomoProfilesCard(snapshot, callbacks)
         }
 
         item(key = "routing-mode") {

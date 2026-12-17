@@ -10,7 +10,7 @@ data class CacheClearResult(
 
 object CacheManager {
     fun clear(context: Context): CacheClearResult {
-        val workingDirectory = File(context.filesDir, "singbox/working")
+        val workingDirectory = File(context.filesDir, "mihomo")
         val cacheFiles = workingDirectory.listFiles()
             .orEmpty()
             .filter { it.isFile && it.name.isKernelCacheFile() }
@@ -25,8 +25,10 @@ object CacheManager {
             }
         }
 
-        val temporaryDirectory = File(context.cacheDir, "singbox")
-        if (temporaryDirectory.exists()) {
+        listOf(
+            File(context.cacheDir, "mihomo"),
+            File(context.cacheDir, "singbox"),
+        ).filter(File::exists).forEach { temporaryDirectory ->
             temporaryDirectory.walkBottomUp().forEach { entry ->
                 if (entry.isFile) {
                     val size = entry.length()

@@ -88,6 +88,7 @@ private data class SubscriptionSection(
 @Composable
 fun NodesScreen(
     snapshot: UiSnapshot,
+    externalProfiles: @Composable () -> Unit = {},
     onSelect: (String) -> Unit,
     onDelete: (String) -> Unit,
     onLatencies: (Map<String, Int>) -> Unit,
@@ -274,6 +275,17 @@ fun NodesScreen(
                     LatencyTestProgressCard(latencyState)
                 }
                 Spacer(Modifier.height(4.dp))
+            }
+        }
+
+        item(key = "external-mihomo-profiles") {
+            Box(
+                modifier = Modifier.padding(
+                    horizontal = AppDimens.ScreenHorizontal,
+                    vertical = 10.dp,
+                ),
+            ) {
+                externalProfiles()
             }
         }
 

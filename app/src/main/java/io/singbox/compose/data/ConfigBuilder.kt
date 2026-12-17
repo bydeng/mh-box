@@ -1,10 +1,8 @@
 package io.singbox.compose.data
 
-import org.json.JSONArray
-import org.json.JSONObject
 import java.net.InetAddress
-import java.net.URI
 import java.net.ServerSocket
+import java.net.URI
 import java.util.UUID
 
 data class ConfigRuntimeValues(
@@ -19,6 +17,13 @@ data class ConfigRuntimeValues(
     }
 }
 
+/**
+ * Stable entry point used by existing application code.
+ *
+ * The returned document is native mihomo YAML. Configuration fields and kernel
+ * details stop at this adapter; Compose and ViewModels continue to use the
+ * existing models and settings.
+ */
 object ConfigBuilder {
     fun build(
         profile: ProxyProfile,
@@ -42,650 +47,378 @@ object ConfigBuilder {
         profiles: List<ProxyProfile> = listOf(profile),
         customRules: List<CustomRouteRule> = emptyList(),
         runtimeValues: ConfigRuntimeValues,
-    ): String {
-        val sanitizedProxy = OutboundSanitizer.sanitize(JSONObject(profile.outbound))
-        val proxy = sanitizedProxy.outbound
-            .put("tag", "proxy")
-            .applyBootstrapDomainResolver(sanitizedProxy.domainStrategy)
-        val outbounds = JSONArray()
-            .put(proxy)
-            .put(
-                JSONObject()
-                    .put("type", "direct")
-                    .put("tag", "direct")
-                    .put("domain_resolver", "dns-direct"),
-            )
-        val profileTags = mutableMapOf<String, String>()
-        profiles.distinctBy { it.id }.forEach { node ->
-            val tag = profileNodeTag(node.id)
-            val sanitized = runCatching {
-                OutboundSanitizer.sanitize(JSONObject(node.outbound))
-            }.getOrNull() ?: return@forEach
-            val outbound = sanitized.outbound
-                .put("tag", tag)
-                .applyBootstrapDomainResolver(sanitized.domainStrategy)
-            profileTags[node.id] = tag
-            outbounds.put(outbound)
-        }
-
-        val rules = JSONArray()
-        val ruleSets = JSONArray()
-        fun addRemoteRuleSet(
-            tag: String,
-            url: String,
-            format: String = "binary",
-            initialFile: String? = null,
-        ) {
-            val exists = (0 until ruleSets.length()).any {
-                ruleSets.getJSONObject(it).optString("tag") == tag
-            }
-            if (!exists) {
-                ruleSets.put(remoteRuleSet(tag, url, format, initialFile))
-            }
-        }
-
-        rules.put(
-            JSONObject()
-                .put("action", "sniff")
-                .put("sniffer", JSONArray(listOf("http", "tls", "stun", "quic", "dns")))
-                .put("timeout", "100ms"),
-        )
-        rules.put(JSONObject().put("port", 53).put("action", "hijack-dns"))
-        rules.put(JSONObject().put("protocol", "dns").put("action", "hijack-dns"))
-        if (!appSettings.ipv6Enabled) {
-            // Always capture IPv6 in the TUN, then reject it here. Without
-            // an IPv6 route Android can send IPv6 traffic over the physical
-            // network and bypass the VPN entirely.
-            rules.put(
-                JSONObject()
-                    .put("ip_version", 6)
-                    .put("action", "reject"),
-            )
-        }
-        if (routing.mode == RoutingMode.RULES && routing.blockAds) {
-            rules.put(
-                JSONObject()
-                    .put("rule_set", "ads")
-                    .put("action", "reject"),
-            )
-            addRemoteRuleSet(
-                tag = "ads",
-                url = RuleSources.ads,
-                initialFile = "geosite-category-ads-all.srs",
-            )
-        }
-        if (routing.bypassLan) {
-            rules.put(
-                JSONObject()
-                    .put("ip_is_private", true)
-                    .put("outbound", "direct"),
-            )
-            rules.put(
-                JSONObject()
-                    .put(
-                        "domain_suffix",
-                        JSONArray(
-                            listOf(
-                                "local",
-                                "localhost",
-                                "lan",
-                                "home",
-                                "home.arpa",
-                                "corp",
-                                "internal",
-                                "intranet",
-                                "localdomain",
-                                "mshome.net",
-                                "private",
-                                "workgroup",
-                            ),
-                        ),
-                    )
-                    .put("outbound", "direct"),
-            )
-            if (routing.mode == RoutingMode.RULES) {
-                rules.put(ruleSetRule("dns-private", "direct"))
-            }
-        }
-        if (routing.mode != RoutingMode.DIRECT) {
-            rules.put(
-                JSONObject()
-                    .put("ip_cidr", JSONArray(listOf("8.218.1.244/32")))
-                    .put("outbound", "direct"),
-            )
-        }
-        rules.put(JSONObject().put("network", "icmp").put("action", "resolve"))
-        rules.put(JSONObject().put("network", "icmp").put("outbound", "direct"))
-        if (routing.mode == RoutingMode.RULES) {
-            addRemoteRuleSet(
-                tag = "cn-domain",
-                url = RuleSources.chinaDomains,
-                initialFile = "geosite-cn.srs",
-            )
-            addRemoteRuleSet(
-                tag = "bilibili",
-                url = RuleSources.bilibili,
-                initialFile = "geosite-bilibili.srs",
-            )
-            addRemoteRuleSet(
-                tag = "cn-ip",
-                url = RuleSources.chinaIp,
-                initialFile = "geoip-cn.srs",
-            )
-            addRemoteRuleSet(
-                "dns-private",
-                RuleSources.privateDomains,
-                initialFile = "geosite-private.srs",
-            )
-            addRemoteRuleSet(
-                "dns-ms-cn",
-                RuleSources.microsoftCn,
-                initialFile = "geosite-microsoft@cn.srs",
-            )
-            addRemoteRuleSet(
-                "dns-fake-cn",
-                RuleSources.fakeIpFilterCn,
-                format = "source",
-                initialFile = "fakeipfilter-cn.json",
-            )
-            addRemoteRuleSet(
-                "dns-fake-foreign",
-                RuleSources.fakeIpFilterNotCn,
-                format = "source",
-                initialFile = "fakeipfilter-!cn.json",
-            )
-            addRemoteRuleSet(
-                "dns-not-cn",
-                RuleSources.geolocationNotCn,
-                initialFile = "geosite-geolocation-!cn.srs",
-            )
-
-            if (routing.chinaDomains) {
-                // Reference-profile CN exceptions must win over the broader
-                // Microsoft custom-rule category below.
-                rules.put(ruleSetRule("dns-ms-cn", "direct"))
-            }
-
-            rules.put(ruleSetRule("bilibili", "direct"))
-            rules.put(
-                JSONObject()
-                    .put("domain_suffix", JSONArray(bilibiliSupplementaryDomains))
-                    .put("outbound", "direct"),
-            )
-            rules.put(
-                JSONObject()
-                    .put("inbound", JSONArray(listOf("mixed-in")))
-                    .put("action", "resolve"),
-            )
-            // Only YouTube QUIC is rejected so playback falls back to TCP.
-            // Explicit direct rules above intentionally bypass this guard.
-            if (routing.blockQuic) {
-                addRemoteRuleSet(
-                    tag = "youtube",
-                    url = RuleSources.youtube,
-                    initialFile = "geosite-youtube.srs",
-                )
-                rules.put(
-                    JSONObject()
-                        .put("type", "logical")
-                        .put("mode", "and")
-                        .put(
-                            "rules",
-                            JSONArray()
-                                .put(JSONObject().put("rule_set", "youtube"))
-                                .put(JSONObject().put("protocol", JSONArray(listOf("quic")))),
-                        )
-                        .put("action", "reject")
-                        .put("no_drop", true),
-                )
-            }
-            customRules.filter { it.enabled }.forEach { customRule ->
-                val target = RouteTargetResolver.resolve(customRule, profiles, profile) ?: profile
-                val outboundTag = if (target.id == profile.id) {
-                    "proxy"
-                } else {
-                    profileTags[target.id] ?: "proxy"
-                }
-                val ruleSetTag = "custom-${customRule.id.replace("-", "")}"
-                rules.put(
-                    JSONObject()
-                        .put("rule_set", ruleSetTag)
-                        .put("outbound", outboundTag),
-                )
-                ruleSets.put(
-                    JSONObject()
-                        .put("type", "local")
-                        .put("tag", ruleSetTag)
-                        .put(
-                            "format",
-                            if (customRule.format == RuleSetFormat.BINARY) "binary" else "source",
-                        )
-                        .put("path", customRule.localPath),
-                )
-            }
-            if (routing.googlePlay) {
-                rules.put(
-                    JSONObject()
-                        .put("domain_suffix", JSONArray(googlePlayDomains))
-                        .put("outbound", "proxy"),
-                )
-            }
-            rules.put(ruleSetRule("dns-not-cn", "proxy"))
-            // Broad location-based fallbacks stay at the bottom so explicit
-            // and user-defined rules can take precedence.
-            if (routing.chinaDomains) {
-                rules.put(ruleSetRule("cn-domain", "direct"))
-            }
-            if (routing.chinaIp) {
-                rules.put(ruleSetRule("cn-ip", "direct"))
-            }
-        }
-
-        val finalOutbound = when (routing.mode) {
-            RoutingMode.RULES -> "proxy"
-            RoutingMode.GLOBAL -> "proxy"
-            RoutingMode.DIRECT -> "direct"
-        }
-        val dnsOptions = buildDnsOptions(appSettings, routing)
-        val route = JSONObject()
-            .put("rules", rules)
-            .put("final", finalOutbound)
-            .put("auto_detect_interface", true)
-            .put("default_http_client", "rule-download")
-            .put("default_domain_resolver", "dns-direct")
-        if (ruleSets.length() > 0) route.put("rule_set", ruleSets)
-
-        val inbounds = JSONArray()
-        if (appSettings.runtimeMode == RuntimeMode.VPN) {
-            val tunAddresses = buildList {
-                add("172.19.0.1/30")
-                add("fdfe:dcba:9876::1/126")
-            }
-            val tunRoutes = buildList {
-                add("0.0.0.0/0")
-                add("::/0")
-            }
-            val tunInbound = JSONObject()
-                .put("type", "tun")
-                .put("tag", "tun-in")
-                .put("address", JSONArray(tunAddresses))
-                .put("mtu", 9000)
-                .put("auto_route", true)
-                .put("strict_route", true)
-                .put("dns_mode", "hijack")
-                .put(
-                    "stack",
-                    when (appSettings.tunImplementation) {
-                        TunImplementation.GVISOR -> "gvisor"
-                        TunImplementation.SYSTEM -> "system"
-                        TunImplementation.MIXED -> "mixed"
-                    },
-                )
-                .put(
-                    "route_address",
-                    JSONArray(tunRoutes),
-                )
-                .apply {
-                    if (routing.bypassLan) {
-                        put("route_exclude_address", JSONArray(localIpv4BypassRoutes))
-                    }
-                }
-            require(
-                appSettings.appProxyMode != AppProxyMode.INCLUDE ||
-                    appSettings.appPackages.isNotEmpty(),
-            ) {
-                "白名单模式下请至少选择一个应用"
-            }
-            if (appSettings.appPackages.isNotEmpty()) {
-                when (appSettings.appProxyMode) {
-                    AppProxyMode.INCLUDE -> tunInbound.put(
-                        "include_package",
-                        JSONArray(appSettings.appPackages.toList()),
-                    )
-                    AppProxyMode.EXCLUDE -> tunInbound.put(
-                        "exclude_package",
-                        JSONArray(appSettings.appPackages.toList()),
-                    )
-                    AppProxyMode.ALL -> Unit
-                }
-            }
-            inbounds.put(tunInbound)
-        }
-        inbounds.put(
-            JSONObject()
-                .put("type", "mixed")
-                .put("tag", "mixed-in")
-                .put(
-                    "listen",
-                    if (appSettings.allowLan) {
-                        AppNetworking.MIXED_PROXY_LAN_HOST
-                    } else {
-                        AppNetworking.MIXED_PROXY_HOST
-                    },
-                )
-                .put("listen_port", appSettings.proxyPort),
-        )
-
-        val config = JSONObject()
-            .put(
-                "log",
-                JSONObject()
-                    .put("level", "warn")
-                    .put("timestamp", true),
-            )
-            .put(
-                "http_clients",
-                JSONArray().put(
-                    JSONObject()
-                        .put("tag", "rule-download")
-                        .put("detour", "proxy"),
-                ),
-            )
-            .put("dns", dnsOptions)
-            .put("inbounds", inbounds)
-            .put("outbounds", outbounds)
-            .put("route", route)
-            .put(
-                "experimental",
-                JSONObject()
-                    .put(
-                        "cache_file",
-                        JSONObject()
-                            .put("enabled", true)
-                            .put("path", "cache.db")
-                            .put("store_dns", true)
-                            .put("store_fakeip", true),
-                    )
-                    .put(
-                        "clash_api",
-                        JSONObject()
-                            .put(
-                                "external_controller",
-                                "127.0.0.1:${runtimeValues.clashApiPort}",
-                            )
-                            .put("secret", runtimeValues.clashApiSecret),
-                    ),
-            )
-        return config.toString()
-    }
-
-    private fun ruleSetRule(tag: String, outbound: String): JSONObject = JSONObject()
-        .put("rule_set", tag)
-        .put("outbound", outbound)
-
-    private fun remoteRuleSet(
-        tag: String,
-        url: String,
-        format: String = "binary",
-        initialFile: String? = null,
-    ): JSONObject = JSONObject()
-        .put("type", "remote")
-        .put("tag", tag)
-        .put("format", format)
-        .put("url", url)
-        .apply {
-            if (!initialFile.isNullOrBlank()) {
-                put("initial_path", "rules/$initialFile")
-            }
-        }
-        .put("update_interval", "7d")
-
-    private fun JSONObject.applyBootstrapDomainResolver(domainStrategy: String?): JSONObject =
-        if (domainStrategy == null) {
-            put("domain_resolver", "dns-bootstrap")
-        } else {
-            put(
-                "domain_resolver",
-                JSONObject()
-                    .put("server", "dns-bootstrap")
-                    .put("strategy", domainStrategy),
-            )
-        }
+    ): String = MihomoConfigGenerator.generate(
+        selected = profile,
+        routing = routing,
+        settings = appSettings,
+        profiles = profiles,
+        customRules = customRules,
+        runtime = runtimeValues,
+    )
 
     fun dnsValidationError(value: String): String? = try {
-        buildDnsServer(
-            value = value,
-            tag = "dns-validation",
-            detour = null,
-            bootstrapResolver = "dns-local",
-        )
+        normalizeDnsServer(value, throughProxy = false)
         null
     } catch (error: IllegalArgumentException) {
         error.message ?: "DNS 地址格式不正确"
     }
 
-    private fun buildDnsOptions(
-        appSettings: AppSettings,
-        routing: RoutingSettings,
-    ): JSONObject {
-        val fakeIpEnabled =
-            appSettings.runtimeMode == RuntimeMode.VPN && routing.mode != RoutingMode.DIRECT
-        val localServer = JSONObject()
-            .put("type", "local")
-            .put("tag", "dns-local")
-        val bootstrapServer = buildDnsServer(
-            value = "https://223.5.5.5/dns-query",
-            tag = "dns-bootstrap",
-            detour = null,
-            bootstrapResolver = "dns-local",
-        )
-        val directServer = buildDnsServer(
-            value = appSettings.directDns,
-            tag = "dns-direct",
-            detour = null,
-            bootstrapResolver = "dns-bootstrap",
-        )
-        val remoteServer = buildDnsServer(
-            value = appSettings.remoteDns,
-            tag = "dns-remote",
-            detour = if (routing.mode == RoutingMode.DIRECT) null else "proxy",
-            bootstrapResolver = "dns-bootstrap",
-        )
-        val servers = JSONArray()
-            .put(localServer)
-            .put(bootstrapServer)
-            .put(directServer)
-            .put(remoteServer)
-        if (fakeIpEnabled) {
-            servers.put(
-                JSONObject()
-                    .put("type", "fakeip")
-                    .put("tag", "dns-fake")
-                    .put("inet4_range", "198.19.0.0/16")
-                    .apply {
-                        if (appSettings.ipv6Enabled) {
-                            put("inet6_range", "fc00::/18")
-                        }
-                    },
-            )
-        }
-        val rules = JSONArray()
-        rules.put(
-            JSONObject()
-                .put("query_type", JSONArray(listOf("HTTPS", "SVCB")))
-                .put("action", "reject"),
-        )
-        if (routing.bypassLan || routing.mode == RoutingMode.DIRECT) {
-            rules.put(
-                JSONObject()
-                    .put("domain_suffix", JSONArray(localDomainSuffixes))
-                    .put("action", "route")
-                    .put("server", "dns-local"),
-            )
-        }
-        val finalResolver = when (routing.mode) {
-            RoutingMode.DIRECT -> "dns-direct"
-            RoutingMode.GLOBAL -> {
-                if (fakeIpEnabled) {
-                    rules.put(
-                        JSONObject()
-                            .put("query_type", JSONArray(listOf("A", "AAAA")))
-                            .put("action", "route")
-                            .put("server", "dns-fake")
-                            .put("rewrite_ttl", 1),
-                    )
-                }
-                "dns-remote"
+    fun profileNodeTag(profileId: String): String = "node-$profileId"
+
+    internal fun normalizeDnsServer(value: String, throughProxy: Boolean): String {
+        val normalized = value.trim().ifBlank { "local" }
+        val base = if (normalized.equals("local", ignoreCase = true) ||
+            normalized.equals("system", ignoreCase = true)
+        ) {
+            "system"
+        } else {
+            val withScheme = if ("://" in normalized) normalized else "udp://$normalized"
+            val uri = runCatching { URI(withScheme) }.getOrElse {
+                throw IllegalArgumentException("DNS 地址格式不正确：$value")
             }
-            RoutingMode.RULES -> {
-                val forcedRemoteDomains = if (routing.googlePlay) {
-                    forcedRemoteDnsDomains + googlePlayDomains
-                } else {
-                    forcedRemoteDnsDomains
-                }.distinct()
-                rules.put(
-                    JSONObject()
-                        .put("domain_suffix", JSONArray(forcedRemoteDomains))
-                        .put("action", "route")
-                        .put("server", "dns-remote"),
-                )
-                rules.put(
-                    JSONObject()
-                        .put("domain_suffix", JSONArray(bilibiliSupplementaryDomains))
-                        .put("action", "route")
-                        .put("server", "dns-direct"),
-                )
-                val directRuleSets = buildList {
-                    add("bilibili")
-                    add("dns-fake-cn")
-                    add("cn-domain")
-                    add("dns-ms-cn")
-                    if (routing.bypassLan) add("dns-private")
+            val host = uri.host ?: throw IllegalArgumentException("DNS 地址缺少主机：$value")
+            val cleanHost = host.removeSurrounding("[", "]")
+            val port = uri.port.takeIf { it > 0 }
+            when (uri.scheme?.lowercase()) {
+                "https" -> buildString {
+                    append("https://").append(cleanHost)
+                    if (port != null) append(':').append(port)
+                    append(uri.rawPath?.ifBlank { "/dns-query" } ?: "/dns-query")
+                    uri.rawQuery?.let { append('?').append(it) }
                 }
-                rules.put(
-                    JSONObject()
-                        .put("rule_set", JSONArray(directRuleSets))
-                        .put("action", "route")
-                        .put("server", "dns-direct"),
-                )
-                rules.put(
-                    JSONObject()
-                        .put("rule_set", "dns-fake-foreign")
-                        .put("action", "route")
-                        .put("server", "dns-remote"),
-                )
-                rules.put(
-                    JSONObject()
-                        .put("type", "logical")
-                        .put("mode", "and")
-                        .put(
-                            "rules",
-                            JSONArray()
-                                .put(
-                                    JSONObject()
-                                        .put("query_type", JSONArray(listOf("A", "AAAA"))),
-                                )
-                                .put(
-                                    JSONObject()
-                                        .put("rule_set", "dns-not-cn")
-                                        .put("invert", true),
-                                ),
-                        )
-                        .put("action", "evaluate")
-                        .put("server", "dns-remote")
-                        .put("client_subnet", "223.5.5.0/24")
-                        .put("timeout", "2s"),
-                )
-                rules.put(
-                    JSONObject()
-                        .put("match_response", true)
-                        .put("rule_set", "cn-ip")
-                        .put("action", "route")
-                        .put("server", "dns-direct"),
-                )
-                if (fakeIpEnabled) {
-                    rules.put(
-                        JSONObject()
-                            .put("query_type", JSONArray(listOf("A", "AAAA")))
-                            .put("action", "route")
-                            .put("server", "dns-fake")
-                            .put("rewrite_ttl", 1),
-                    )
-                }
-                "dns-remote"
+                "tls" -> "tls://$cleanHost" + (port?.let { ":$it" } ?: "")
+                "udp" -> "udp://$cleanHost" + (port?.let { ":$it" } ?: "")
+                "tcp" -> "tcp://$cleanHost" + (port?.let { ":$it" } ?: "")
+                else -> throw IllegalArgumentException("不支持的 DNS 协议：${uri.scheme}")
             }
         }
-        return JSONObject()
-            .put("servers", servers)
-            .put("rules", rules)
-            .put("final", finalResolver)
-            .put(
-                "strategy",
-                if (appSettings.ipv6Enabled) "prefer_ipv4" else "ipv4_only",
-            )
-            .put("cache_capacity", 8192)
-            .put("optimistic", JSONObject().put("enabled", true))
-            .put("reverse_mapping", true)
+        return if (throughProxy) "$base#proxy" else base
     }
 
-    private fun buildDnsServer(
-        value: String,
-        tag: String,
-        detour: String?,
-        bootstrapResolver: String,
-    ): JSONObject {
-        val detourTag = detour?.trim()?.takeIf {
-            it.isNotEmpty() && !it.equals("direct", ignoreCase = true)
+    internal fun findAvailablePort(excludedPort: Int): Int {
+        repeat(16) {
+            val candidate = ServerSocket(
+                0,
+                1,
+                InetAddress.getByName("127.0.0.1"),
+            ).use { it.localPort }
+            if (candidate != excludedPort) return candidate
         }
-        val normalized = value.trim().ifBlank { "local" }
-        if (normalized.equals("local", ignoreCase = true)) {
-            return JSONObject()
-                .put("type", "local")
-                .put("tag", tag)
-        }
-        val withScheme = if ("://" in normalized) normalized else "udp://$normalized"
-        val uri = runCatching { URI(withScheme) }
-            .getOrElse { throw IllegalArgumentException("DNS 地址格式不正确：$value") }
-        val host = uri.host ?: throw IllegalArgumentException("DNS 地址缺少主机：$value")
-        val server = JSONObject()
-            .put("tag", tag)
-            .put("server", host.removeSurrounding("[", "]"))
-            .apply {
-                detourTag?.let { put("detour", it) }
-            }
-        uri.port.takeIf { it > 0 }?.let { server.put("server_port", it) }
-        when (uri.scheme?.lowercase()) {
-            "https" -> {
-                server.put("type", "https")
-                server.put("path", uri.path.ifBlank { "/dns-query" })
-                val serverName = when (host) {
-                    "1.1.1.1", "1.0.0.1" -> "cloudflare-dns.com"
-                    else -> host
-                }
-                server.put(
-                    "tls",
-                    JSONObject()
-                        .put("enabled", true)
-                        .put("server_name", serverName),
-                )
-            }
-            "tls" -> {
-                server.put("type", "tls")
-                server.put(
-                    "tls",
-                    JSONObject()
-                        .put("enabled", true)
-                        .put("server_name", host),
-                )
-            }
-            "tcp" -> server.put("type", "tcp")
-            "udp" -> server.put("type", "udp")
-            else -> throw IllegalArgumentException("不支持的 DNS 协议：${uri.scheme}")
-        }
-        if (!isIpAddress(host.removeSurrounding("[", "]"))) {
-            server.put("domain_resolver", bootstrapResolver)
-        }
-        return server
+        error("无法分配本地控制端口")
     }
+}
+
+internal object MihomoConfigGenerator {
+    private const val RULE_UPDATE_INTERVAL_SECONDS = 7 * 24 * 60 * 60
+
+    fun generate(
+        selected: ProxyProfile,
+        routing: RoutingSettings,
+        settings: AppSettings,
+        profiles: List<ProxyProfile>,
+        customRules: List<CustomRouteRule>,
+        runtime: ConfigRuntimeValues,
+    ): String {
+        val selectedTag = ConfigBuilder.profileNodeTag(selected.id)
+        val mapped = linkedMapOf<String, ProxyProfile>()
+        profiles.forEach { profile ->
+            if (profile.id in mapped) return@forEach
+            if (profile.id == selected.id) {
+                MihomoProxyMapper.map(profile, ConfigBuilder.profileNodeTag(profile.id))
+                mapped[profile.id] = profile
+            } else {
+                runCatching {
+                    MihomoProxyMapper.map(profile, ConfigBuilder.profileNodeTag(profile.id))
+                }.onSuccess { mapped[profile.id] = profile }
+            }
+        }
+        require(selected.id in mapped) { "当前节点不受 mihomo 适配层支持" }
+
+        val proxyNames = buildList {
+            add(selectedTag)
+            mapped.keys.filterNot { it == selected.id }.forEach {
+                add(ConfigBuilder.profileNodeTag(it))
+            }
+        }
+        val proxies = mihomoList(
+            *mapped.values.map { MihomoProxyMapper.map(it, ConfigBuilder.profileNodeTag(it.id)) }
+                .toTypedArray(),
+        )
+        val proxyGroups = mihomoList(
+            mihomoMap {
+                "name" to "proxy"
+                "type" to "select"
+                "proxies" to mihomoStrings(proxyNames)
+            },
+        )
+
+        val providers = linkedMapOf<String, MihomoRuleProvider>()
+        val rulesMode = routing.mode == RoutingMode.RULES
+        if (rulesMode) {
+            providers[MihomoRuleCatalog.chinaDomains.name] = MihomoRuleCatalog.chinaDomains
+            providers[MihomoRuleCatalog.bilibili.name] = MihomoRuleCatalog.bilibili
+            providers[MihomoRuleCatalog.microsoftCn.name] = MihomoRuleCatalog.microsoftCn
+            providers[MihomoRuleCatalog.geolocationNotCn.name] =
+                MihomoRuleCatalog.geolocationNotCn
+            providers[MihomoRuleCatalog.fakeIpCn.name] = MihomoRuleCatalog.fakeIpCn
+            providers[MihomoRuleCatalog.fakeIpForeign.name] = MihomoRuleCatalog.fakeIpForeign
+            if (routing.bypassLan) {
+                providers[MihomoRuleCatalog.privateDomains.name] = MihomoRuleCatalog.privateDomains
+            }
+            if (routing.blockAds) {
+                providers[MihomoRuleCatalog.ads.name] = MihomoRuleCatalog.ads
+            }
+            if (routing.blockQuic) {
+                providers[MihomoRuleCatalog.youtube.name] = MihomoRuleCatalog.youtube
+            }
+            if (routing.chinaIp) {
+                providers[MihomoRuleCatalog.chinaIp.name] = MihomoRuleCatalog.chinaIp
+            }
+        }
+
+        val rules = mutableListOf<String>()
+        if (!settings.ipv6Enabled) rules += "IP-CIDR,::/0,REJECT"
+        if (rulesMode && routing.blockAds) {
+            rules += "RULE-SET,${MihomoRuleCatalog.ads.name},REJECT"
+        }
+        if (routing.bypassLan) {
+            privateIpv4Routes.forEach { rules += "IP-CIDR,$it,DIRECT,no-resolve" }
+            privateIpv6Routes.forEach { rules += "IP-CIDR,$it,DIRECT,no-resolve" }
+            localDomainSuffixes.forEach { rules += "DOMAIN-SUFFIX,$it,DIRECT" }
+            if (rulesMode) {
+                rules += "RULE-SET,${MihomoRuleCatalog.privateDomains.name},DIRECT"
+            }
+        }
+        if (routing.mode != RoutingMode.DIRECT) {
+            rules += "IP-CIDR,8.218.1.244/32,DIRECT,no-resolve"
+        }
+        // mihomo deliberately accepts only TCP/UDP in NETWORK rules. ICMP is
+        // forwarded by the native TUN stack, not matched by a proxy policy.
+
+        if (rulesMode) {
+            // Explicit domestic exceptions stay ahead of broad custom
+            // categories and the foreign fallback.
+            if (routing.chinaDomains) {
+                rules += "RULE-SET,${MihomoRuleCatalog.microsoftCn.name},DIRECT"
+            }
+            rules += "RULE-SET,${MihomoRuleCatalog.bilibili.name},DIRECT"
+            bilibiliSupplementaryDomains.forEach { rules += "DOMAIN-SUFFIX,$it,DIRECT" }
+            if (routing.blockQuic) {
+                rules += "AND,((RULE-SET,${MihomoRuleCatalog.youtube.name}),(NETWORK,UDP)," +
+                    "(DST-PORT,443)),REJECT"
+            }
+            customRules.filter { it.enabled }.forEach { rule ->
+                val target = RouteTargetResolver.resolve(rule, profiles, selected) ?: selected
+                val targetName = if (target.id == selected.id) {
+                    "proxy"
+                } else {
+                    require(target.id in mapped) {
+                        "自定义规则“${rule.name}”指向的节点“${target.name}”不受 mihomo 适配层支持"
+                    }
+                    ConfigBuilder.profileNodeTag(target.id)
+                }
+                val provider = MihomoRuleCatalog.custom(rule)
+                providers[provider.name] = provider
+                rules += "RULE-SET,${provider.name},$targetName"
+            }
+            if (routing.googlePlay) {
+                googlePlayDomains.forEach { rules += "DOMAIN-SUFFIX,$it,proxy" }
+            }
+            rules += "RULE-SET,${MihomoRuleCatalog.geolocationNotCn.name},proxy"
+            // Broad location fallbacks stay below explicit and user rules.
+            if (routing.chinaDomains) {
+                rules += "RULE-SET,${MihomoRuleCatalog.chinaDomains.name},DIRECT"
+            }
+            if (routing.chinaIp) {
+                rules += "RULE-SET,${MihomoRuleCatalog.chinaIp.name},DIRECT"
+            }
+        }
+
+        val finalTarget = if (routing.mode == RoutingMode.DIRECT) "DIRECT" else "proxy"
+        val tunEnabled = settings.runtimeMode == RuntimeMode.VPN
+        val root = mihomoMap {
+            "mixed-port" to settings.proxyPort
+            "allow-lan" to settings.allowLan
+            "bind-address" to if (settings.allowLan) {
+                AppNetworking.MIXED_PROXY_LAN_HOST
+            } else {
+                AppNetworking.MIXED_PROXY_HOST
+            }
+            "mode" to when (routing.mode) {
+                RoutingMode.RULES -> "rule"
+                RoutingMode.GLOBAL -> "global"
+                RoutingMode.DIRECT -> "direct"
+            }
+            "log-level" to "warning"
+            "ipv6" to settings.ipv6Enabled
+            "external-controller" to "127.0.0.1:${runtime.clashApiPort}"
+            "secret" to runtime.clashApiSecret
+            "unified-delay" to true
+            "tcp-concurrent" to true
+            "geodata-mode" to false
+            "geo-auto-update" to false
+            "find-process-mode" to "off"
+            "profile" to mihomoMap {
+                "store-selected" to false
+                "store-fake-ip" to tunEnabled
+            }
+            "sniffer" to buildSniffer()
+            "proxies" to proxies
+            "proxy-groups" to proxyGroups
+            "rules" to mihomoStrings(rules)
+            if (providers.isNotEmpty()) {
+                "rule-providers" to mihomoMap {
+                    providers.values.forEach { provider ->
+                        provider.name to buildProvider(provider)
+                    }
+                }
+            }
+            "dns" to buildDns(routing, settings, tunEnabled)
+            "tun" to mihomoMap {
+                "enable" to tunEnabled
+                if (tunEnabled) {
+                    // The Android adapter replaces this placeholder with the
+                    // descriptor returned by VpnService.Builder.establish().
+                    "file-descriptor" to 0
+                    "stack" to when (settings.tunImplementation) {
+                        TunImplementation.GVISOR -> "gvisor"
+                        TunImplementation.SYSTEM -> "system"
+                        TunImplementation.MIXED -> "mixed"
+                    }
+                    "auto-route" to false
+                    "auto-detect-interface" to false
+                    "mtu" to 9000
+                    "dns-mode" to "disabled"
+                    "dns-hijack" to mihomoStrings(listOf("any:53"))
+                }
+            }
+        }
+        return root.render()
+    }
+
+    private fun buildSniffer(): MihomoYaml.MapValue = mihomoMap {
+        "enable" to true
+        "force-dns-mapping" to true
+        "parse-pure-ip" to true
+        "override-destination" to false
+        "sniff" to mihomoMap {
+            "HTTP" to mihomoMap {
+                "ports" to mihomoStrings(listOf("80", "8080-8880"))
+                "override-destination" to true
+            }
+            "TLS" to mihomoMap { "ports" to mihomoStrings(listOf("443", "8443")) }
+            "QUIC" to mihomoMap { "ports" to mihomoStrings(listOf("443", "8443")) }
+        }
+    }
+
+    private fun buildProvider(provider: MihomoRuleProvider): MihomoYaml.MapValue = mihomoMap {
+        val isRemote = provider.autoUpdate && provider.sourceUrl != null && provider.format == "mrs"
+        "type" to if (isRemote) "http" else "file"
+        "behavior" to provider.behavior.value
+        "format" to provider.format
+        if (isRemote) {
+            "url" to requireNotNull(provider.sourceUrl)
+            "path" to (provider.localPath ?: "rules/mrs/${provider.assetFileName}")
+            "interval" to RULE_UPDATE_INTERVAL_SECONDS
+            "proxy" to "proxy"
+        } else {
+            "path" to (provider.localPath ?: "rules/${provider.assetFileName}")
+        }
+    }
+
+    private fun buildDns(
+        routing: RoutingSettings,
+        settings: AppSettings,
+        fakeIpEnabled: Boolean,
+    ): MihomoYaml.MapValue {
+        val direct = ConfigBuilder.normalizeDnsServer(settings.directDns, throughProxy = false)
+        val remote = ConfigBuilder.normalizeDnsServer(
+            settings.remoteDns,
+            throughProxy = routing.mode != RoutingMode.DIRECT,
+        )
+        val rulesMode = routing.mode == RoutingMode.RULES
+        val useFakeIp = fakeIpEnabled && routing.mode != RoutingMode.DIRECT
+        return mihomoMap {
+            "enable" to true
+            "ipv6" to settings.ipv6Enabled
+            "enhanced-mode" to if (useFakeIp) "fake-ip" else "redir-host"
+            if (useFakeIp) {
+                "fake-ip-range" to "198.19.0.0/16"
+                if (settings.ipv6Enabled) "fake-ip-range6" to "fc00::/18"
+                "fake-ip-filter-mode" to "rule"
+                "fake-ip-filter" to mihomoStrings(
+                    buildList {
+                        if (rulesMode) {
+                            add("RULE-SET,${MihomoRuleCatalog.fakeIpCn.name},real-ip")
+                            add("RULE-SET,${MihomoRuleCatalog.fakeIpForeign.name},real-ip")
+                        }
+                    },
+                )
+            }
+            "default-nameserver" to mihomoStrings(listOf("223.5.5.5"))
+            "proxy-server-nameserver" to mihomoStrings(listOf("223.5.5.5"))
+            "nameserver" to mihomoStrings(
+                listOf(if (routing.mode == RoutingMode.DIRECT) direct else remote),
+            )
+            if (rulesMode || routing.mode == RoutingMode.DIRECT) {
+                "nameserver-policy" to mihomoMap {
+                    if (routing.mode == RoutingMode.DIRECT || routing.bypassLan) {
+                        localDomainSuffixes.forEach { "+.$it" to "system" }
+                    }
+                    if (rulesMode) {
+                        "rule-set:${MihomoRuleCatalog.bilibili.name}" to direct
+                        "rule-set:${MihomoRuleCatalog.microsoftCn.name}" to direct
+                        "rule-set:${MihomoRuleCatalog.chinaDomains.name}" to direct
+                        if (routing.bypassLan) {
+                            "rule-set:${MihomoRuleCatalog.privateDomains.name}" to direct
+                        }
+                        "rule-set:${MihomoRuleCatalog.fakeIpCn.name}" to direct
+                        "rule-set:${MihomoRuleCatalog.fakeIpForeign.name}" to remote
+                        "rule-set:${MihomoRuleCatalog.geolocationNotCn.name}" to remote
+                        val forcedRemote = buildList {
+                            addAll(forcedRemoteDnsDomains)
+                            if (routing.googlePlay) addAll(googlePlayDomains)
+                        }.distinct()
+                        forcedRemote.forEach { "+.$it" to remote }
+                        "+.${bilibiliSupplementaryDomains.single()}" to direct
+                    }
+                }
+            }
+            "cache-max-size" to 8192
+            "cache-algorithm" to "arc"
+        }
+    }
+
+    private val privateIpv4Routes = listOf(
+        "0.0.0.0/8",
+        "10.0.0.0/8",
+        "100.64.0.0/10",
+        "127.0.0.0/8",
+        "169.254.0.0/16",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "224.0.0.0/4",
+    )
+
+    private val privateIpv6Routes = listOf(
+        "::1/128",
+        "fc00::/7",
+        "fe80::/10",
+        "ff00::/8",
+    )
 
     private val localDomainSuffixes = listOf(
         "local",
+        "localhost",
         "lan",
         "home",
         "home.arpa",
+        "corp",
         "internal",
         "intranet",
         "localdomain",
+        "mshome.net",
+        "private",
         "workgroup",
     )
 
@@ -710,42 +443,5 @@ object ConfigBuilder {
         "googleusercontent.com",
     )
 
-    private val bilibiliSupplementaryDomains = listOf(
-        "szbdyd.com",
-    )
-
-    private val localIpv4BypassRoutes = listOf(
-        "0.0.0.0/8",
-        "10.0.0.0/8",
-        "100.64.0.0/10",
-        "127.0.0.0/8",
-        "169.254.0.0/16",
-        "172.16.0.0/12",
-        "192.168.0.0/16",
-        "224.0.0.0/4",
-    )
-
-    fun profileNodeTag(profileId: String): String = "node-$profileId"
-
-    private fun isIpAddress(value: String): Boolean {
-        if (value.contains(':')) {
-            return value.matches(Regex("""[0-9a-fA-F:]+"""))
-        }
-        val parts = value.split('.')
-        return parts.size == 4 && parts.all { part ->
-            part.toIntOrNull()?.let { it in 0..255 } == true
-        }
-    }
-
-    internal fun findAvailablePort(excludedPort: Int): Int {
-        repeat(16) {
-            val candidate = ServerSocket(
-                0,
-                1,
-                InetAddress.getByName("127.0.0.1"),
-            ).use { it.localPort }
-            if (candidate != excludedPort) return candidate
-        }
-        error("无法分配本地控制端口")
-    }
+    private val bilibiliSupplementaryDomains = listOf("szbdyd.com")
 }

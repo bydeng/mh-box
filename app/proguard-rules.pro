@@ -1,3 +1,3 @@
--keep class io.nekohasekai.libbox.** { *; }
+-keep class io.singbox.compose.mobile.** { *; }
 -keep class go.** { *; }
--dontwarn io.nekohasekai.libbox.**
+-dontwarn io.singbox.compose.mobile.**

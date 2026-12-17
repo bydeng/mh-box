@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
         val request = pendingStart
         pendingStart = null
         if (result.resultCode == Activity.RESULT_OK && request != null) {
-            ServiceController.start(this, request.config, request.nodeName)
+            ServiceController.start(this, request.config, request.nodeName, request.externalMihomo)
             viewModel.clearConnectionRestart()
         } else {
             ConnectionStateBus.setError("需要允许 VPN 权限才能开始连接")
@@ -105,9 +105,28 @@ class MainActivity : ComponentActivity() {
                             onFavorite = viewModel::setFavorite,
                             onNodeSort = viewModel::setNodeSortOrder,
                             onImport = viewModel::importProfiles,
+                            onImportMihomoProfile = { draft ->
+                                viewModel.importMihomoProfile(draft).also {
+                                    markRestartRequiredIfActive()
+                                }
+                            },
+                            onUpdateMihomoProfile = { id ->
+                                viewModel.updateMihomoProfile(id).also {
+                                    markRestartRequiredIfActive()
+                                }
+                            },
+                            onSelectMihomoProfile = { id ->
+                                val changed =
+                                    viewModel.snapshot.value.selectedMihomoProfileId != id
+                                viewModel.selectMihomoProfile(id)
+                                if (changed) restartVpnNow()
+                            },
+                            onDeleteMihomoProfile = {
+                                viewModel.deleteMihomoProfile(it)
+                                markRestartRequiredIfActive()
+                            },
                             onRoutingMode = {
                                 viewModel.setRoutingMode(it)
-                                markRestartRequiredIfActive()
                             },
                             onRequestLatencyTest = {
                                 if (connection.status == io.singbox.compose.core.VpnStatus.CONNECTED) {
@@ -127,19 +146,15 @@ class MainActivity : ComponentActivity() {
                             onUpdateSubscription = ::updateSubscription,
                             onAddCustomRule = {
                                 viewModel.addCustomRule(it)
-                                markRestartRequiredIfActive()
                             },
                             onUpdateCustomRules = {
                                 viewModel.replaceCustomRules(it)
-                                markRestartRequiredIfActive()
                             },
                             onDeleteCustomRule = {
                                 viewModel.deleteCustomRule(it)
-                                markRestartRequiredIfActive()
                             },
                             onToggleCustomRule = { id, enabled ->
                                 viewModel.setCustomRuleEnabled(id, enabled)
-                                markRestartRequiredIfActive()
                             },
                             onAppProxy = { mode, packages ->
                                 viewModel.setAppProxy(mode, packages)
@@ -153,6 +168,10 @@ class MainActivity : ComponentActivity() {
                             },
                             onDnsSettings = { direct, remote ->
                                 viewModel.setDnsSettings(direct, remote)
+                                markRestartRequiredIfActive()
+                            },
+                            onDnsOverrideEnabled = {
+                                viewModel.setDnsOverrideEnabled(it)
                                 markRestartRequiredIfActive()
                             },
                             onRuntimeMode = {
@@ -186,27 +205,21 @@ class MainActivity : ComponentActivity() {
                             },
                             onBypassLan = {
                                 viewModel.setBypassLan(it)
-                                markRestartRequiredIfActive()
                             },
                             onBlockQuic = {
                                 viewModel.setBlockQuic(it)
-                                markRestartRequiredIfActive()
                             },
                             onBlockAds = {
                                 viewModel.setBlockAds(it)
-                                markRestartRequiredIfActive()
                             },
                             onGooglePlay = {
                                 viewModel.setGooglePlay(it)
-                                markRestartRequiredIfActive()
                             },
                             onChinaDomains = {
                                 viewModel.setChinaDomains(it)
-                                markRestartRequiredIfActive()
                             },
                             onChinaIp = {
                                 viewModel.setChinaIp(it)
-                                markRestartRequiredIfActive()
                             },
                 onRestartConnection = ::restartVpnNow,
             )
@@ -236,7 +249,9 @@ class MainActivity : ComponentActivity() {
             val updated = runCatching {
                 viewModel.refreshDueBuiltInRules()
             }.getOrDefault(0)
-            if (updated > 0) markRestartRequiredIfActive()
+            // Legacy rule data is kept readable but never injected into the
+            // active external mihomo profile, so refreshing it needs no VPN
+            // restart.
         }
     }
 
@@ -275,13 +290,13 @@ class MainActivity : ComponentActivity() {
 
     private fun requestTunnelStart(request: StartRequest) {
         if (viewModel.snapshot.value.settings.runtimeMode == RuntimeMode.PROXY) {
-            ServiceController.start(this, request.config, request.nodeName)
+            ServiceController.start(this, request.config, request.nodeName, request.externalMihomo)
             viewModel.clearConnectionRestart()
             return
         }
         val prepareIntent = VpnService.prepare(this)
         if (prepareIntent == null) {
-            ServiceController.start(this, request.config, request.nodeName)
+            ServiceController.start(this, request.config, request.nodeName, request.externalMihomo)
             viewModel.clearConnectionRestart()
         } else {
             pendingStart = request
@@ -313,6 +328,7 @@ class MainActivity : ComponentActivity() {
                             this@MainActivity,
                             request.config,
                             request.nodeName,
+                            request.externalMihomo,
                         )
                     }
                     viewModel.clearConnectionRestart()
