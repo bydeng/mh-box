@@ -104,6 +104,7 @@ fun SingBoxApp(
     }
     var tab by remember { mutableStateOf(AppTab.HOME) }
     var fullConfigImportRequest by remember { mutableIntStateOf(0) }
+    var showConfigManager by remember { mutableStateOf(false) }
     val tabHistory = remember { mutableStateListOf<AppTab>() }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -120,6 +121,7 @@ fun SingBoxApp(
         if (target == tab) return
         if (target == AppTab.HOME) {
             tabHistory.clear()
+            showConfigManager = false
         } else {
             tabHistory.add(tab)
         }
@@ -139,6 +141,9 @@ fun SingBoxApp(
         }
     }
 
+    BackHandler(enabled = tab == AppTab.HOME && showConfigManager) {
+        showConfigManager = false
+    }
     BackHandler(enabled = tab != AppTab.HOME) {
         tab = tabHistory.removeLastOrNull() ?: AppTab.HOME
     }
@@ -198,33 +203,40 @@ fun SingBoxApp(
                     label = "tab transition",
                 ) { currentTab ->
                     when (currentTab) {
-                        AppTab.HOME -> HomeScreen(
-                            snapshot = snapshot,
-                            connection = connection,
-                            onToggleConnection = {
-                                if (connection.status == VpnStatus.CONNECTED ||
-                                    connection.status == VpnStatus.CONNECTING
-                                ) {
-                                    ServiceController.stop(context)
-                                } else if (snapshot.selectedMihomoProfile == null) {
-                                    scope.launch {
-                                        snackbar.showSnackbar("请先导入并启用一个 mihomo 配置")
+                        AppTab.HOME -> if (showConfigManager) {
+                            ConfigurationManagerScreen(
+                                snapshot = snapshot,
+                                actions = actions,
+                                onBack = { showConfigManager = false },
+                                openImportRequest = fullConfigImportRequest,
+                            )
+                        } else {
+                            HomeScreen(
+                                snapshot = snapshot,
+                                connection = connection,
+                                onToggleConnection = {
+                                    if (connection.status == VpnStatus.CONNECTED ||
+                                        connection.status == VpnStatus.CONNECTING
+                                    ) {
+                                        ServiceController.stop(context)
+                                    } else if (snapshot.selectedMihomoProfile == null) {
+                                        scope.launch {
+                                            snackbar.showSnackbar("请先导入并启用一个 mihomo 配置")
+                                        }
+                                        showConfigManager = true
+                                        fullConfigImportRequest++
+                                    } else {
+                                        actions.onStartConnection()
                                     }
+                                },
+                                onImportConfig = {
+                                    showConfigManager = true
                                     fullConfigImportRequest++
-                                } else {
-                                    actions.onStartConnection()
-                                }
-                            },
-                            onOpenRouting = { navigateTo(AppTab.ROUTING) },
-                            onImportConfig = { fullConfigImportRequest++ },
-                            configList = {
-                                ExternalMihomoProfilesList(
-                                    snapshot = snapshot,
-                                    actions = actions,
-                                    openImportRequest = fullConfigImportRequest,
-                                )
-                            },
-                        )
+                                },
+                                onOpenConfig = { showConfigManager = true },
+                                onRestartConnection = actions.onRestartConnection,
+                            )
+                        }
                         AppTab.CONNECTIONS -> ConnectionsScreen(
                             connection = connection,
                             customRules = snapshot.customRules,

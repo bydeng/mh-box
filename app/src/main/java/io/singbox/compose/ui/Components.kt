@@ -811,6 +811,7 @@ fun HeaderCapsuleButton(
     primary: Boolean = false,
     destructive: Boolean = false,
     @DrawableRes iconRes: Int? = null,
+    modifier: Modifier = Modifier,
 ) {
     val container = when {
         !enabled -> MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
@@ -827,7 +828,7 @@ fun HeaderCapsuleButton(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.height(34.dp),
+        modifier = modifier.height(34.dp),
         shape = RoundedCornerShape(50),
         color = container,
         contentColor = content,

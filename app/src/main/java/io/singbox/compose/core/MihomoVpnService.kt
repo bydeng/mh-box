@@ -200,6 +200,7 @@ class MihomoVpnService : VpnService() {
         desiredRunning.set(true)
         stopping.set(false)
         ConnectionsBus.clear()
+        ClashInfoBus.clear()
         connectionEvents.clear()
         previousConnections.clear()
         lastUploadTotal = -1L
@@ -332,6 +333,7 @@ class MihomoVpnService : VpnService() {
             VpnNotification.update(this)
             startWifiGuard()
             startControllerPolling()
+            refreshClashRuleCount()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
@@ -709,6 +711,17 @@ class MihomoVpnService : VpnService() {
         }
     }
 
+    private fun refreshClashRuleCount() {
+        scope.launch {
+            runCatching {
+                val root = JSONObject(controllerRequest("GET", "/rules"))
+                root.optJSONArray("rules")?.length()
+                    ?: error("mihomo 控制器未返回规则列表")
+            }.onSuccess(ClashInfoBus::setRulesCount)
+                .onFailure { Log.w(TAG, "Clash rule count refresh failed: ${it.message}") }
+        }
+    }
+
     private fun startLatencyTest() {
         val state = LatencyTestBus.state.value
         val ids = state.expectedProfileIds.toList()
@@ -843,6 +856,7 @@ class MihomoVpnService : VpnService() {
         connectionEvents.clear()
         ConnectionsBus.clear()
         ProxyGroupsBus.clear()
+        ClashInfoBus.clear()
         ConnectionStateBus.updateTraffic(TrafficSnapshot())
     }
 

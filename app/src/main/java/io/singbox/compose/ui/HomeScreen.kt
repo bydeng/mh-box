@@ -67,7 +67,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.singbox.compose.R
 import io.singbox.compose.core.VpnConnectionState
 import io.singbox.compose.core.VpnStatus
-import io.singbox.compose.data.RoutingMode
 import io.singbox.compose.data.UiSnapshot
 import kotlinx.coroutines.delay
 
@@ -101,33 +100,14 @@ fun HomeScreen(
     snapshot: UiSnapshot,
     connection: VpnConnectionState,
     onToggleConnection: () -> Unit,
-    onOpenRouting: () -> Unit,
     onImportConfig: () -> Unit,
-    configList: @Composable () -> Unit,
+    onOpenConfig: () -> Unit,
+    onRestartConnection: () -> Unit,
 ) {
     val externalSelected = snapshot.selectedMihomoProfile
     val legacySelected = snapshot.selectedProfile
     val selectedName = externalSelected?.name
         ?: legacySelected?.compactDisplayName().orEmpty()
-    val selectedSubtitle = if (externalSelected != null) {
-        "完整 mihomo 配置"
-    } else {
-        legacySelected?.let { profile ->
-            buildString {
-                append(profile.type.label)
-                profile.latencyMs?.let { append(" · $it ms") }
-            }
-        }.orEmpty()
-    }
-    val lineBadge = if (externalSelected != null) {
-        "外部配置"
-    } else {
-        when (snapshot.routing.mode) {
-            RoutingMode.RULES -> "规则分流"
-            RoutingMode.GLOBAL -> "全局代理"
-            RoutingMode.DIRECT -> "直接连接"
-        }
-    }
     val semantic = AppSemanticColors
 
     Column(
@@ -161,21 +141,18 @@ fun HomeScreen(
         Spacer(Modifier.height(11.dp))
         TrafficStats(connectionStatus = connection.status)
         Spacer(Modifier.height(13.dp))
-        CurrentLineCard(
-            profileName = selectedName,
-            profileSubtitle = selectedSubtitle,
-            badge = lineBadge,
-            onOpenNodes = onImportConfig,
-            onOpenRouting = onOpenRouting,
+        HomeConfigurationCard(
+            snapshot = snapshot,
+            onClick = onOpenConfig,
         )
-
-        Spacer(Modifier.height(16.dp))
-        SectionLabel(
-            text = "配置列表",
-            modifier = Modifier.padding(horizontal = 4.dp),
+        Spacer(Modifier.height(13.dp))
+        HomeIpInfoCard()
+        Spacer(Modifier.height(13.dp))
+        HomeClashInfoCard(
+            snapshot = snapshot,
+            connection = connection,
+            onRestartConnection = onRestartConnection,
         )
-        Spacer(Modifier.height(5.dp))
-        configList()
     }
 }
 
@@ -762,85 +739,6 @@ private fun TrafficValueCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun CurrentLineCard(
-    profileName: String,
-    profileSubtitle: String,
-    badge: String,
-    onOpenNodes: () -> Unit,
-    onOpenRouting: () -> Unit,
-) {
-    val semantic = AppSemanticColors
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(AppDimens.LargeCardCorner))
-            .clickable(onClick = onOpenNodes),
-        shape = RoundedCornerShape(AppDimens.LargeCardCorner),
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 2.dp,
-        tonalElevation = 0.dp,
-        border = if (LocalIsDarkTheme.current) {
-            BorderStroke(1.dp, semantic.line.copy(alpha = 0.55f))
-        } else {
-            null
-        },
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RegionBadge(profileName, 42.dp, 15.dp, 21.sp)
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 11.dp),
-            ) {
-                Text(
-                    profileName.ifBlank { "尚未选择配置" },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (profileSubtitle.isNotBlank()) {
-                    Text(
-                        profileSubtitle,
-                        modifier = Modifier.padding(top = 2.dp),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                        color = semantic.muted,
-                        letterSpacing = 0.sp,
-                    )
-                }
-            }
-            Surface(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(AppDimens.BadgeCorner))
-                    .clickable(onClick = onOpenRouting),
-                shape = RoundedCornerShape(AppDimens.BadgeCorner),
-                color = semantic.blueSoft,
-                tonalElevation = 0.dp,
-            ) {
-                Text(
-                    badge,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = semantic.blue,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Icon(
-                painterResource(R.drawable.ic_arrow_forward),
-                contentDescription = null,
-                modifier = Modifier
-                    .padding(start = 5.dp)
-                    .size(15.dp),
-                tint = semantic.subtle,
-            )
         }
     }
 }
