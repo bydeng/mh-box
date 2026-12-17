@@ -168,6 +168,14 @@ object DnsDefaults {
 private const val LEGACY_FAKE_IP_FILTER =
     "*.lan, *.local, *.arpa, time.*.com, ntp.*.com, +.market.xiaomi.com, localhost.ptlogin2.qq.com, *.msftncsi.com, www.msftconnecttest.com"
 private const val DEFAULT_FAKE_IP_FILTER = "geosite:cn, $LEGACY_FAKE_IP_FILTER"
+private const val LEGACY_DEFAULT_NAMESERVER =
+    "system, 223.6.6.6, 8.8.8.8, 2400:3200::1, 2001:4860:4860::8888"
+private const val DEFAULT_BOOTSTRAP_NAMESERVER =
+    "223.6.6.6, 8.8.8.8, 2400:3200::1, 2001:4860:4860::8888"
+private const val LEGACY_DEFAULT_REMOTE_DNS =
+    "8.8.8.8, https://doh.pub/dns-query, https://dns.alidns.com/dns-query"
+private const val DEFAULT_REMOTE_DNS =
+    "https://dns.google/dns-query, https://cloudflare-dns.com/dns-query"
 
 /**
  * Clash Verge Rev DNS override form. String fields intentionally retain the
@@ -185,8 +193,8 @@ data class DnsOverrideSettings(
     val useHosts: Boolean = false,
     val useSystemHosts: Boolean = false,
     val fakeIpFilter: String = DEFAULT_FAKE_IP_FILTER,
-    val defaultNameserver: String = "system, 223.6.6.6, 8.8.8.8, 2400:3200::1, 2001:4860:4860::8888",
-    val nameserver: String = "8.8.8.8, https://doh.pub/dns-query, https://dns.alidns.com/dns-query",
+    val defaultNameserver: String = DEFAULT_BOOTSTRAP_NAMESERVER,
+    val nameserver: String = DEFAULT_REMOTE_DNS,
     val fallback: String = "",
     val proxyServerNameserver: String = "",
     val directNameserver: String = "",
@@ -290,15 +298,25 @@ data class DnsOverrideSettings(
         if (fakeIpFilterMode !in setOf("blacklist", "whitelist")) return "FakeIP 过滤模式无效"
         if (nameserver.isBlank()) return "至少填写一个默认 nameserver"
         if (defaultNameserver.isBlank()) return "至少填写一个 default-nameserver"
+        if (dnsItems(nameserver).any { it.equals("system", true) || it.equals("local", true) } ||
+            dnsItems(fallback).any { it.equals("system", true) || it.equals("local", true) }
+        ) {
+            return "主 DNS 和 fallback 不能使用 system/local，否则会绕过代理产生 DNS 泄露"
+        }
         if (enhancedMode == "fake-ip" && fakeIpRange.isBlank()) return "FakeIP 模式需要 IPv4 范围"
         return null
     }
+
+    private fun dnsItems(value: String): List<String> =
+        value.split(',').map(String::trim).filter(String::isNotBlank)
 
     companion object {
         fun fromJson(value: JSONObject?): DnsOverrideSettings {
             val defaults = DnsOverrideSettings()
             if (value == null) return defaults
             val storedFakeIpFilter = value.optString("fakeIpFilter", defaults.fakeIpFilter)
+            val storedDefaultNameserver = value.optString("defaultNameserver", defaults.defaultNameserver)
+            val storedNameserver = value.optString("nameserver", defaults.nameserver)
             return DnsOverrideSettings(
                 listen = value.optString("listen", defaults.listen),
                 enhancedMode = value.optString("enhancedMode", defaults.enhancedMode),
@@ -317,8 +335,16 @@ data class DnsOverrideSettings(
                 } else {
                     storedFakeIpFilter
                 },
-                defaultNameserver = value.optString("defaultNameserver", defaults.defaultNameserver),
-                nameserver = value.optString("nameserver", defaults.nameserver),
+                defaultNameserver = if (storedDefaultNameserver.trim() == LEGACY_DEFAULT_NAMESERVER) {
+                    defaults.defaultNameserver
+                } else {
+                    storedDefaultNameserver
+                },
+                nameserver = if (storedNameserver.trim() == LEGACY_DEFAULT_REMOTE_DNS) {
+                    defaults.nameserver
+                } else {
+                    storedNameserver
+                },
                 fallback = value.optString("fallback", defaults.fallback),
                 proxyServerNameserver = value.optString("proxyServerNameserver", defaults.proxyServerNameserver),
                 directNameserver = value.optString("directNameserver", defaults.directNameserver),

@@ -29,9 +29,13 @@ Android 生命周期内安全运行，会明确拒绝，而不是悄悄删除。
 内置 DNS 覆写默认关闭。关闭时完整保留外部配置的 `dns`（包括
 `nameserver-policy` 的顺序）。开启时由内核适配层替换为智能 DNS：
 
-- 国内、私有及 Microsoft 中国例外走直连 DNS；
-- 国外域名和 FakeIP 过滤清单中的例外走远程 DNS；
-- 远程 DNS 附加到导入配置的首个代理/策略组，代理节点域名使用固定直连引导 DNS；
+- 国内域名默认通过 `geosite:cn` 策略使用 `doh.pub`、阿里 DoH 直连解析，私有域名
+  不进入 FakeIP；
+- 国外域名、主 `nameserver` 和 `fallback` 强制附加到导入配置的首个代理/策略组，
+  默认使用加密的 Google/Cloudflare DoH，避免解析请求从本地网络泄露；
+- bootstrap 与代理节点域名解析只使用直连 IP，不再使用可能与 Android 虚拟 DNS
+  形成回环的 `system`；
+- DNS 对话框提供“恢复默认”，恢复防泄露默认值且保留外部配置的原始 DNS；
 - VPN 启用 FakeIP；关闭 IPv6 时同时设置 `ipv6: false`、移除 IPv6 FakeIP 范围，
   并在主规则最前加入 `IP-CIDR,::/0,REJECT`。Android 仍捕获 IPv6 路由，避免绕过 VPN。
 
@@ -73,7 +77,7 @@ Android 生命周期内安全运行，会明确拒绝，而不是悄悄删除。
 - `gomobile`：Sagernet `v0.2.0-beta.2`（Go 1.27 构建所需）
 - NDK：`27.2.12479018`
 - `app/libs/mihomo-mobile.aar` SHA-256：
-  `2f1956f3ca3f5c529b25e020422fb2f2d3d02adfed4476c8a146f9e6da04f060`
+  `a0312c120b6571acbfd5967d30e7977631f5251e671f56f600eb07d13d06e971`
 - 许可证：GPLv3，完整文本见 `THIRD_PARTY_NOTICES/mihomo-LICENSE.txt`
 
 解析官方最新稳定版并从源码重新生成 AAR：

@@ -38,6 +38,13 @@ func TestBundledGeoSiteValidatesGeoSiteRulesOffline(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(home, "GeoSite.dat"), geoSite, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	country, err := os.ReadFile(filepath.Join("..", "..", "..", "app", "src", "main", "assets", "geodata", "country.mmdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(home, "country.mmdb"), country, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	config := `proxies:
   - {name: fixture, type: socks5, server: example.com, port: 1080}
 proxy-groups:
@@ -294,6 +301,13 @@ func TestPrepareProfileDnsOverrideIsOptional(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(home, "GeoSite.dat"), geoSite, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	country, err := os.ReadFile(filepath.Join("..", "..", "..", "app", "src", "main", "assets", "geodata", "country.mmdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(home, "country.mmdb"), country, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	imported := `proxies:
   - {name: upstream, type: socks5, server: example.com, port: 1080}
 proxy-groups:
@@ -324,7 +338,7 @@ dns:
 	    "nameserver": ["https://8.8.8.8/dns-query"],
 	    "default-nameserver": ["223.6.6.6"],
 	    "proxy-server-nameserver": ["223.6.6.6"],
-	    "fallback": [],
+	    "fallback": ["1.1.1.1"],
 	    "respect-rules": true
 	  },
 	  "hosts": {"router.local": "192.168.1.1"}
@@ -337,7 +351,9 @@ dns:
 		t.Fatal(err)
 	}
 	for _, expected := range []string{
-		"https://8.8.8.8/dns-query",
+		"https://8.8.8.8/dns-query#manual",
+		"1.1.1.1#manual",
+		"geosite:cn",
 		"respect-rules: true",
 		"router.local: 192.168.1.1",
 	} {

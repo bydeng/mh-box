@@ -422,12 +422,124 @@ func applyDnsOverride(root map[string]any, rawJSON string, ipv6 bool) error {
 	if !ipv6 {
 		delete(payload.DNS, "fake-ip-range6")
 	}
+	proxyName, err := dnsOverrideProxy(root)
+	if err != nil {
+		return err
+	}
+	nameservers, err := routeDnsServersThroughProxy(
+		stringList(payload.DNS["nameserver"]),
+		proxyName,
+	)
+	if err != nil {
+		return err
+	}
+	payload.DNS["nameserver"] = nameservers
+	fallback, err := routeDnsServersThroughProxy(
+		stringList(payload.DNS["fallback"]),
+		proxyName,
+	)
+	if err != nil {
+		return err
+	}
+	payload.DNS["fallback"] = fallback
+	bootstrap := directBootstrapServers(stringList(payload.DNS["default-nameserver"]))
+	if len(bootstrap) == 0 {
+		bootstrap = []string{"223.6.6.6", "8.8.8.8"}
+	}
+	payload.DNS["default-nameserver"] = bootstrap
+	proxyServerDns := stringList(payload.DNS["proxy-server-nameserver"])
+	if len(proxyServerDns) == 0 {
+		proxyServerDns = append([]string(nil), bootstrap...)
+	}
+	payload.DNS["proxy-server-nameserver"] = proxyServerDns
+	policy, _ := payload.DNS["nameserver-policy"].(map[string]any)
+	if len(policy) == 0 {
+		// Preserve smart DNS intent while keeping foreign/default queries on
+		// the proxy path: Chinese domains resolve through domestic DoH only.
+		payload.DNS["nameserver-policy"] = map[string]any{
+			"geosite:cn": []string{
+				"https://doh.pub/dns-query",
+				"https://dns.alidns.com/dns-query",
+			},
+		}
+	}
 	root["dns"] = payload.DNS
 	if payload.Hosts == nil {
 		payload.Hosts = map[string]any{}
 	}
 	root["hosts"] = payload.Hosts
 	return nil
+}
+
+func dnsOverrideProxy(root map[string]any) (string, error) {
+	validName := func(value string) bool {
+		value = strings.TrimSpace(value)
+		return value != "" && !strings.EqualFold(value, "GLOBAL") &&
+			!strings.ContainsAny(value, "#&")
+	}
+	if groups, ok := root["proxy-groups"].([]any); ok {
+		for _, raw := range groups {
+			group, _ := raw.(map[string]any)
+			name, _ := group["name"].(string)
+			if validName(name) {
+				return name, nil
+			}
+		}
+	}
+	if proxies, ok := root["proxies"].([]any); ok {
+		for _, raw := range proxies {
+			proxy, _ := raw.(map[string]any)
+			name, _ := proxy["name"].(string)
+			if validName(name) {
+				return name, nil
+			}
+		}
+	}
+	return "", errors.New("DNS override requires at least one proxy or proxy group for leak-safe resolution")
+}
+
+func routeDnsServersThroughProxy(servers []string, proxyName string) ([]string, error) {
+	result := make([]string, 0, len(servers))
+	for _, raw := range servers {
+		server := strings.TrimSpace(raw)
+		if server == "" {
+			continue
+		}
+		if strings.EqualFold(server, "system") || strings.EqualFold(server, "local") {
+			return nil, fmt.Errorf("main/fallback DNS server %q would bypass the proxy", server)
+		}
+		if index := strings.LastIndex(server, "#"); index >= 0 {
+			fragment := server[index+1:]
+			hasProxy := false
+			for _, part := range strings.Split(fragment, "&") {
+				if part != "" && !strings.Contains(part, "=") {
+					hasProxy = true
+					break
+				}
+			}
+			if !hasProxy {
+				server += "&" + proxyName
+			}
+		} else {
+			server += "#" + proxyName
+		}
+		result = append(result, server)
+	}
+	return result, nil
+}
+
+func directBootstrapServers(servers []string) []string {
+	result := make([]string, 0, len(servers))
+	for _, raw := range servers {
+		server := strings.TrimSpace(raw)
+		lower := strings.ToLower(server)
+		if server == "" || lower == "system" || lower == "local" ||
+			strings.HasPrefix(lower, "dhcp://") || strings.HasPrefix(lower, "system://") {
+			continue
+		}
+		result = append(result, server)
+	}
+	return result
 }
 
 func ensurePrivateDomainBypass(dns map[string]any) {
