@@ -240,6 +240,7 @@ func freeLocalPort(t *testing.T) int {
 
 func TestPrepareProfileOverridesAndroidOwnedSettings(t *testing.T) {
 	home := t.TempDir()
+	installBundledYoutubeRule(t, home)
 	imported := `mixed-port: 7890
 port: 7891
 allow-lan: true
@@ -288,6 +289,93 @@ iptables:
 		if strings.Contains(normalized, removed) {
 			t.Errorf("normalized profile retained Android-owned setting %q:\n%s", removed, normalized)
 		}
+	}
+}
+
+func TestPrepareProfileInjectsYoutubeQuicRuleBeforeYoutubeRules(t *testing.T) {
+	home := t.TempDir()
+	installBundledYoutubeRule(t, home)
+	imported := `proxies:
+  - {name: upstream, type: socks5, server: example.com, port: 1080}
+proxy-groups:
+  - {name: Proxy, type: select, proxies: [upstream]}
+rule-providers:
+  mhbox-youtube:
+    type: http
+    behavior: domain
+    format: mrs
+    url: "https://untrusted.example/youtube.mrs"
+    path: "untrusted/youtube.mrs"
+rules:
+  - DOMAIN-SUFFIX,example.com,DIRECT
+  - DOMAIN-SUFFIX,youtube.com,Proxy
+  - DOMAIN-SUFFIX,googlevideo.com,DIRECT
+  - "AND,((RULE-SET,mhbox-youtube),(NETWORK,UDP),(DST-PORT,443)),REJECT"
+  - MATCH,Proxy
+`
+	normalized, err := PrepareProfile(
+		imported, home, 1, 2080, 19097, "secret", true, false, false,
+		false, "", "gvisor",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := decodeYamlMap(t, normalized)
+	rules := stringList(root["rules"])
+	if len(rules) < 4 || rules[0] != ipv6RejectRule {
+		t.Fatalf("IPv6 capture rule is not first: %v", rules)
+	}
+	youtubeIndex := -1
+	builtinIndex := -1
+	builtinCount := 0
+	for index, rule := range rules {
+		if strings.EqualFold(rule, builtinYoutubeQuicRule) {
+			builtinIndex = index
+			builtinCount++
+		}
+		if strings.Contains(strings.ToLower(rule), "youtube.com") {
+			youtubeIndex = index
+		}
+	}
+	if builtinCount != 1 {
+		t.Fatalf("expected one deduplicated built-in YouTube QUIC rule, got %d: %v", builtinCount, rules)
+	}
+	if youtubeIndex < 0 || builtinIndex >= youtubeIndex {
+		t.Fatalf("built-in YouTube QUIC rule (%d) must precede profile YouTube rule (%d): %v", builtinIndex, youtubeIndex, rules)
+	}
+
+	providers, _ := root["rule-providers"].(map[string]any)
+	provider, _ := providers[builtinYoutubeProvider].(map[string]any)
+	for field, expected := range map[string]string{
+		"type":     "file",
+		"behavior": "domain",
+		"format":   "mrs",
+		"path":     "rules/mrs/geosite-youtube.mrs",
+	} {
+		if got, _ := provider[field].(string); got != expected {
+			t.Fatalf("built-in provider %s=%q, want %q", field, got, expected)
+		}
+	}
+	if strings.Contains(normalized, "untrusted.example") {
+		t.Fatalf("imported profile was allowed to replace the bundled YouTube provider:\n%s", normalized)
+	}
+
+	reapplied, err := PrepareProfile(
+		normalized, home, 1, 2080, 19097, "secret", true, false, false,
+		false, "", "gvisor",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reappliedRules := stringList(decodeYamlMap(t, reapplied)["rules"])
+	count := 0
+	for _, rule := range reappliedRules {
+		if strings.EqualFold(rule, builtinYoutubeQuicRule) {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("reapplying PrepareProfile duplicated the built-in rule: %v", reappliedRules)
 	}
 }
 
@@ -368,6 +456,7 @@ dns:
 
 func TestPrepareProfileKeepsPrivateNetworksAndDomainsOutsideProxy(t *testing.T) {
 	home := t.TempDir()
+	installBundledYoutubeRule(t, home)
 	geoSite, err := os.ReadFile(filepath.Join("..", "..", "..", "app", "src", "main", "assets", "geodata", "GeoSite.dat"))
 	if err != nil {
 		t.Fatal(err)
@@ -426,6 +515,7 @@ tun:
 
 func TestPrepareProfileDnsOverrideAcceptsChinaGeoSiteInFakeIpFilter(t *testing.T) {
 	home := t.TempDir()
+	installBundledYoutubeRule(t, home)
 	geoSite, err := os.ReadFile(filepath.Join("..", "..", "..", "app", "src", "main", "assets", "geodata", "GeoSite.dat"))
 	if err != nil {
 		t.Fatal(err)
@@ -504,6 +594,7 @@ dns:
 
 func TestPrepareProfileAcceptsReviewedRuleAnchorMetadata(t *testing.T) {
 	home := t.TempDir()
+	installBundledYoutubeRule(t, home)
 	content, err := os.ReadFile(filepath.Join("..", "testdata", "valid-rule-anchor.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -521,6 +612,8 @@ func TestPrepareProfileAcceptsReviewedRuleAnchorMetadata(t *testing.T) {
 }
 
 func TestPrepareProfileAcceptsMipsTunStack(t *testing.T) {
+	home := t.TempDir()
+	installBundledYoutubeRule(t, home)
 	content := `proxies:
   - {name: fixture, type: socks5, server: example.com, port: 1080}
 proxy-groups:
@@ -529,7 +622,7 @@ rules:
   - MATCH,proxy
 `
 	normalized, err := PrepareProfile(
-		content, t.TempDir(), 1, 2080, 19097, "secret", true, false, false,
+		content, home, 1, 2080, 19097, "secret", true, false, false,
 		false, "", "mips",
 	)
 	if err != nil {
@@ -538,6 +631,57 @@ rules:
 	if !strings.Contains(normalized, "stack: mips") {
 		t.Fatalf("normalized profile did not preserve mips stack:\n%s", normalized)
 	}
+}
+
+func TestWaitForProviderStartCompletesWithoutCancellation(t *testing.T) {
+	done := make(chan struct{})
+	close(done)
+	canceled := false
+	completed, pending := waitForProviderStart(
+		done,
+		func() { canceled = true },
+		20*time.Millisecond,
+		20*time.Millisecond,
+	)
+	if !completed || pending || canceled {
+		t.Fatalf("completed=%v pending=%v canceled=%v", completed, pending, canceled)
+	}
+}
+
+func TestWaitForProviderStartCancelsStalledProvidersWithinGrace(t *testing.T) {
+	done := make(chan struct{})
+	canceled := make(chan struct{})
+	completed, pending := waitForProviderStart(
+		done,
+		func() {
+			close(canceled)
+			close(done)
+		},
+		10*time.Millisecond,
+		100*time.Millisecond,
+	)
+	if completed || pending {
+		t.Fatalf("timeout path reported completed=%v pending=%v", completed, pending)
+	}
+	select {
+	case <-canceled:
+	default:
+		t.Fatal("provider cancellation was not invoked")
+	}
+}
+
+func TestWaitForProviderStartHandsOffStubbornCleanup(t *testing.T) {
+	done := make(chan struct{})
+	completed, pending := waitForProviderStart(
+		done,
+		func() {},
+		10*time.Millisecond,
+		10*time.Millisecond,
+	)
+	if completed || !pending {
+		t.Fatalf("stubborn provider reported completed=%v pending=%v", completed, pending)
+	}
+	close(done)
 }
 
 func TestPinnedMihomoRejectsUnknownReference(t *testing.T) {
@@ -620,6 +764,34 @@ func copyTree(t *testing.T, source string, dest string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func installBundledYoutubeRule(t *testing.T, home string) {
+	t.Helper()
+	source := filepath.Join(
+		"..", "..", "..", "app", "src", "main", "assets",
+		"rules", "mrs", "geosite-youtube.mrs",
+	)
+	content, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(home, "rules", "mrs", "geosite-youtube.mrs")
+	if err = os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(target, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func decodeYamlMap(t *testing.T, content string) map[string]any {
+	t.Helper()
+	var root map[string]any
+	if err := yaml.Unmarshal([]byte(content), &root); err != nil {
+		t.Fatal(err)
+	}
+	return root
 }
 
 func containsString(values []string, wanted string) bool {

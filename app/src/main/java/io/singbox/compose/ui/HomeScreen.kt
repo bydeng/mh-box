@@ -102,6 +102,7 @@ fun HomeScreen(
     onToggleConnection: () -> Unit,
     onImportConfig: () -> Unit,
     onOpenConfig: () -> Unit,
+    onOpenUnlockTest: () -> Unit,
     onRestartConnection: () -> Unit,
 ) {
     val externalSelected = snapshot.selectedMihomoProfile
@@ -145,6 +146,8 @@ fun HomeScreen(
             snapshot = snapshot,
             onClick = onOpenConfig,
         )
+        Spacer(Modifier.height(13.dp))
+        HomeUnlockTestEntryCard(onClick = onOpenUnlockTest)
         Spacer(Modifier.height(13.dp))
         HomeIpInfoCard()
         Spacer(Modifier.height(13.dp))

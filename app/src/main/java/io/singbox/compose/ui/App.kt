@@ -105,6 +105,7 @@ fun SingBoxApp(
     var tab by remember { mutableStateOf(AppTab.HOME) }
     var fullConfigImportRequest by remember { mutableIntStateOf(0) }
     var showConfigManager by remember { mutableStateOf(false) }
+    var showUnlockTest by remember { mutableStateOf(false) }
     val tabHistory = remember { mutableStateListOf<AppTab>() }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -122,6 +123,7 @@ fun SingBoxApp(
         if (target == AppTab.HOME) {
             tabHistory.clear()
             showConfigManager = false
+            showUnlockTest = false
         } else {
             tabHistory.add(tab)
         }
@@ -141,8 +143,9 @@ fun SingBoxApp(
         }
     }
 
-    BackHandler(enabled = tab == AppTab.HOME && showConfigManager) {
+    BackHandler(enabled = tab == AppTab.HOME && (showConfigManager || showUnlockTest)) {
         showConfigManager = false
+        showUnlockTest = false
     }
     BackHandler(enabled = tab != AppTab.HOME) {
         tab = tabHistory.removeLastOrNull() ?: AppTab.HOME
@@ -203,39 +206,57 @@ fun SingBoxApp(
                     label = "tab transition",
                 ) { currentTab ->
                     when (currentTab) {
-                        AppTab.HOME -> if (showConfigManager) {
-                            ConfigurationManagerScreen(
-                                snapshot = snapshot,
-                                actions = actions,
-                                onBack = { showConfigManager = false },
-                                openImportRequest = fullConfigImportRequest,
-                            )
-                        } else {
-                            HomeScreen(
-                                snapshot = snapshot,
-                                connection = connection,
-                                onToggleConnection = {
-                                    if (connection.status == VpnStatus.CONNECTED ||
-                                        connection.status == VpnStatus.CONNECTING
-                                    ) {
-                                        ServiceController.stop(context)
-                                    } else if (snapshot.selectedMihomoProfile == null) {
-                                        scope.launch {
-                                            snackbar.showSnackbar("请先导入并启用一个 mihomo 配置")
+                        AppTab.HOME -> when {
+                            showConfigManager -> {
+                                ConfigurationManagerScreen(
+                                    snapshot = snapshot,
+                                    actions = actions,
+                                    onBack = { showConfigManager = false },
+                                    openImportRequest = fullConfigImportRequest,
+                                )
+                            }
+                            showUnlockTest -> {
+                                UnlockTestScreen(
+                                    connection = connection,
+                                    onBack = { showUnlockTest = false },
+                                )
+                            }
+                            else -> {
+                                HomeScreen(
+                                    snapshot = snapshot,
+                                    connection = connection,
+                                    onToggleConnection = {
+                                        if (connection.status == VpnStatus.CONNECTED ||
+                                            connection.status == VpnStatus.CONNECTING
+                                        ) {
+                                            ServiceController.stop(context)
+                                        } else if (snapshot.selectedMihomoProfile == null) {
+                                            scope.launch {
+                                                snackbar.showSnackbar("请先导入并启用一个 mihomo 配置")
+                                            }
+                                            showUnlockTest = false
+                                            showConfigManager = true
+                                            fullConfigImportRequest++
+                                        } else {
+                                            actions.onStartConnection()
                                         }
+                                    },
+                                    onImportConfig = {
+                                        showUnlockTest = false
                                         showConfigManager = true
                                         fullConfigImportRequest++
-                                    } else {
-                                        actions.onStartConnection()
-                                    }
-                                },
-                                onImportConfig = {
-                                    showConfigManager = true
-                                    fullConfigImportRequest++
-                                },
-                                onOpenConfig = { showConfigManager = true },
-                                onRestartConnection = actions.onRestartConnection,
-                            )
+                                    },
+                                    onOpenConfig = {
+                                        showUnlockTest = false
+                                        showConfigManager = true
+                                    },
+                                    onOpenUnlockTest = {
+                                        showConfigManager = false
+                                        showUnlockTest = true
+                                    },
+                                    onRestartConnection = actions.onRestartConnection,
+                                )
+                            }
                         }
                         AppTab.CONNECTIONS -> ConnectionsScreen(
                             connection = connection,

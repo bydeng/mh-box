@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/metacubex/mihomo/config"
 	"github.com/metacubex/mihomo/constant"
@@ -52,6 +53,14 @@ dns:
   enable: false
 `
 
+const (
+	builtinYoutubeProvider = "mhbox-youtube"
+	builtinYoutubeQuicRule = "AND,((RULE-SET,mhbox-youtube),(NETWORK,UDP),(DST-PORT,443)),REJECT"
+	ipv6RejectRule         = "IP-CIDR,::/0,REJECT"
+	providerStartBudget    = 20 * time.Second
+	providerCancelGrace    = 3 * time.Second
+)
+
 // Version reports the exact engine version linked into the generated AAR.
 func Version() string {
 	return constant.Version
@@ -73,7 +82,16 @@ func CheckConfig(configText string, home string) error {
 // Stop it before releasing or closing the Android VpnService TUN descriptor.
 func Start(configText string, home string) (returnErr error) {
 	lifecycle.Lock()
-	defer lifecycle.Unlock()
+	lockOwned := true
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			returnErr = fmt.Errorf("mihomo start recovered a native panic: %v", recovered)
+			_ = stopLocked()
+		}
+		if lockOwned {
+			lifecycle.Unlock()
+		}
+	}()
 	if lifecycle.running {
 		return errors.New("mihomo is already running")
 	}
@@ -81,12 +99,6 @@ func Start(configText string, home string) (returnErr error) {
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			returnErr = fmt.Errorf("mihomo start recovered a native panic: %v", recovered)
-			_ = stopLocked()
-		}
-	}()
 	tunOptions := cfg.General.Tun
 	lifecycle.groupOrder = computeProxyGroupOrder(configText, cfg)
 	manualAndroidTun := tunOptions.Enable && tunOptions.FileDescriptor > 0
@@ -109,7 +121,46 @@ func Start(configText string, home string) (returnErr error) {
 	}
 	lifecycle.home = home
 	lifecycle.running = true
-	hub.ApplyConfig(cfg)
+	applyDone := make(chan struct{})
+	applyPanic := make(chan any, 1)
+	go func() {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				applyPanic <- recovered
+			}
+			close(applyDone)
+		}()
+		hub.ApplyConfig(cfg)
+	}()
+	completed, pendingCleanup := waitForProviderStart(
+		applyDone,
+		func() { cancelProviderLoads(cfg) },
+		providerStartBudget,
+		providerCancelGrace,
+	)
+	if pendingCleanup {
+		// hub.ApplyConfig is still unwinding after its provider downloads were
+		// cancelled. Hand ownership of the lifecycle lock to a background
+		// cleanup so the Android caller gets a bounded failure instead of
+		// remaining in "connecting" forever. Stop/Start wait on this same lock.
+		lockOwned = false
+		go func() {
+			<-applyDone
+			_ = stopLocked()
+			lifecycle.Unlock()
+		}()
+		return providerStartTimeoutError()
+	}
+	if !completed {
+		_ = stopLocked()
+		return providerStartTimeoutError()
+	}
+	select {
+	case recovered := <-applyPanic:
+		_ = stopLocked()
+		return fmt.Errorf("mihomo apply recovered a native panic: %v", recovered)
+	default:
+	}
 	if manualAndroidTun {
 		closer, err := sing_tun.New(tunOptions, tunnel.Tunnel)
 		if err != nil {
@@ -119,6 +170,51 @@ func Start(configText string, home string) (returnErr error) {
 		lifecycle.tun = closer
 	}
 	return nil
+}
+
+func waitForProviderStart(
+	done <-chan struct{},
+	cancel func(),
+	budget time.Duration,
+	grace time.Duration,
+) (completed bool, pendingCleanup bool) {
+	timer := time.NewTimer(budget)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return true, false
+	case <-timer.C:
+		cancel()
+	}
+	graceTimer := time.NewTimer(grace)
+	defer graceTimer.Stop()
+	select {
+	case <-done:
+		return false, false
+	case <-graceTimer.C:
+		return false, true
+	}
+}
+
+func cancelProviderLoads(cfg *config.Config) {
+	closeProvider := func(provider any) {
+		if closer, ok := provider.(interface{ Close() error }); ok {
+			_ = closer.Close()
+		}
+	}
+	for _, provider := range cfg.Providers {
+		closeProvider(provider)
+	}
+	for _, provider := range cfg.RuleProviders {
+		closeProvider(provider)
+	}
+}
+
+func providerStartTimeoutError() error {
+	return fmt.Errorf(
+		"mihomo 启动超时：远程规则或代理提供者在 %d 秒内未完成加载，请检查订阅链接或规则缓存",
+		int(providerStartBudget/time.Second),
+	)
 }
 
 // Stop closes the controller, inbound listeners and the engine's reference to
@@ -290,6 +386,9 @@ func PrepareProfile(
 	root["geodata-mode"] = false
 	root["geo-auto-update"] = false
 	root["iptables"] = map[string]any{"enable": false}
+	if err := applyBuiltinYoutubeQuicRule(root, ipv6); err != nil {
+		return "", err
+	}
 
 	resources, err := managedResourcePaths(root, home)
 	if err != nil {
@@ -331,12 +430,6 @@ func PrepareProfile(
 			ensurePrivateDomainBypass(dns)
 		}
 	}
-
-	rules := stringList(root["rules"])
-	if !ipv6 {
-		rules = append([]string{"IP-CIDR,::/0,REJECT"}, removeIPv6Reject(rules)...)
-	}
-	root["rules"] = rules
 
 	profile, _ := root["profile"].(map[string]any)
 	if profile == nil {
@@ -401,6 +494,79 @@ func PrepareProfile(
 		return "", err
 	}
 	return string(normalized), nil
+}
+
+// applyBuiltinYoutubeQuicRule keeps one app-owned, immutable rule in user
+// profiles. It must run before the first YouTube rule so an existing proxy
+// rule cannot route QUIC/443 around the TCP fallback. The provider is a
+// bundled .mrs snapshot, not a remote value from the imported profile.
+func applyBuiltinYoutubeQuicRule(root map[string]any, ipv6 bool) error {
+	providers := map[string]any{}
+	if raw, exists := root["rule-providers"]; exists && raw != nil {
+		var ok bool
+		providers, ok = raw.(map[string]any)
+		if !ok {
+			return errors.New("rule-providers must be a mapping")
+		}
+	}
+	providers[builtinYoutubeProvider] = map[string]any{
+		"type":     "file",
+		"behavior": "domain",
+		"format":   "mrs",
+		"path":     "rules/mrs/geosite-youtube.mrs",
+	}
+	root["rule-providers"] = providers
+
+	rules := removeExactRule(stringList(root["rules"]), builtinYoutubeQuicRule)
+	if !ipv6 {
+		rules = append([]string{ipv6RejectRule}, removeIPv6Reject(rules)...)
+	}
+	insertAt := 0
+	if len(rules) > 0 &&
+		strings.EqualFold(strings.TrimSpace(rules[0]), ipv6RejectRule) {
+		insertAt = 1
+	}
+	for index := insertAt; index < len(rules); index++ {
+		if isYoutubeRule(rules[index]) {
+			insertAt = index
+			break
+		}
+	}
+	updated := make([]string, 0, len(rules)+1)
+	updated = append(updated, rules[:insertAt]...)
+	updated = append(updated, builtinYoutubeQuicRule)
+	updated = append(updated, rules[insertAt:]...)
+	root["rules"] = updated
+	return nil
+}
+
+func isYoutubeRule(rule string) bool {
+	lower := strings.ToLower(strings.TrimSpace(rule))
+	if lower == "" || lower == strings.ToLower(builtinYoutubeQuicRule) {
+		return false
+	}
+	for _, marker := range []string{
+		"youtube",
+		"googlevideo",
+		"youtu.be",
+		"ytimg",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func removeExactRule(rules []string, target string) []string {
+	result := make([]string, 0, len(rules))
+	for _, rule := range rules {
+		if strings.EqualFold(strings.TrimSpace(rule), target) {
+			continue
+		}
+		result = append(result, rule)
+	}
+	return result
 }
 
 func applyDnsOverride(root map[string]any, rawJSON string, ipv6 bool) error {

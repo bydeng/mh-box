@@ -120,6 +120,62 @@ internal fun HomeConfigurationCard(
 }
 
 @Composable
+internal fun HomeUnlockTestEntryCard(onClick: () -> Unit) {
+    val semantic = AppSemanticColors
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(AppDimens.LargeCardCorner),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 2.dp,
+        tonalElevation = 0.dp,
+        border = if (LocalIsDarkTheme.current) {
+            BorderStroke(1.dp, semantic.line.copy(alpha = 0.55f))
+        } else {
+            null
+        },
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_globe),
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+                tint = semantic.blue,
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 11.dp),
+            ) {
+                Text(
+                    "解锁测试",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    "流媒体与 AI 服务可用性 · 当前出口检测",
+                    modifier = Modifier.padding(top = 2.dp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = semantic.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                painterResource(R.drawable.ic_arrow_forward),
+                contentDescription = "进入解锁测试",
+                modifier = Modifier.size(16.dp),
+                tint = semantic.subtle,
+            )
+        }
+    }
+}
+
+@Composable
 internal fun HomeIpInfoCard() {
     val context = LocalContext.current
     val cache = remember(context) { IpInfoCache(context) }

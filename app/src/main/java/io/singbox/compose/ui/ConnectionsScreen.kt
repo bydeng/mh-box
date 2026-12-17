@@ -1,6 +1,7 @@
 package io.singbox.compose.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -25,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,6 +51,10 @@ import io.singbox.compose.core.ConnectionsBus
 import io.singbox.compose.core.VpnConnectionState
 import io.singbox.compose.core.VpnStatus
 import io.singbox.compose.data.CustomRouteRule
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private enum class ConnectionGroupTab {
     CONNECTED,
@@ -73,8 +81,19 @@ fun ConnectionsScreen(
     }
     var hideDirect by rememberSaveable { mutableStateOf(false) }
     var showDisconnectAllConfirm by rememberSaveable { mutableStateOf(false) }
+    var selectedConnectionId by rememberSaveable { mutableStateOf<String?>(null) }
     val visibleActive = remember(active, hideDirect) {
         if (hideDirect) active.filterNot { it.direct } else active
+    }
+    val selectedConnection = remember(snapshot.connections, selectedConnectionId) {
+        selectedConnectionId?.let { id ->
+            snapshot.connections.firstOrNull { it.id == id }
+        }
+    }
+    LaunchedEffect(selectedConnectionId, selectedConnection) {
+        if (selectedConnectionId != null && selectedConnection == null) {
+            selectedConnectionId = null
+        }
     }
 
     LazyColumn(
@@ -182,6 +201,7 @@ fun ConnectionsScreen(
                             VirtualizedConnectionRow(
                                 connection = item,
                                 customRuleNames = customRuleNames,
+                                onClick = { selectedConnectionId = item.id },
                             )
                         }
                     }
@@ -210,6 +230,7 @@ fun ConnectionsScreen(
                         VirtualizedConnectionRow(
                             connection = item,
                             customRuleNames = customRuleNames,
+                            onClick = { selectedConnectionId = item.id },
                         )
                     }
                 }
@@ -233,6 +254,13 @@ fun ConnectionsScreen(
                 color = AppSemanticColors.muted,
             )
         }
+    }
+    if (selectedConnection != null) {
+        ConnectionDetailDialog(
+            connection = selectedConnection,
+            customRuleNames = customRuleNames,
+            onDismiss = { selectedConnectionId = null },
+        )
     }
 }
 
@@ -425,10 +453,12 @@ private fun ConnectionActionChip(
 private fun VirtualizedConnectionRow(
     connection: ConnectionInfo,
     customRuleNames: Map<String, String>,
+    onClick: () -> Unit,
 ) {
     val dark = LocalIsDarkTheme.current
     val shape = RoundedCornerShape(AppDimens.CardCorner)
     Surface(
+        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = AppDimens.ScreenHorizontal)
@@ -444,6 +474,176 @@ private fun VirtualizedConnectionRow(
     ) {
         ConnectionRow(connection, customRuleNames)
     }
+}
+
+@Composable
+private fun ConnectionDetailDialog(
+    connection: ConnectionInfo,
+    customRuleNames: Map<String, String>,
+    onDismiss: () -> Unit,
+) {
+    val semantic = AppSemanticColors
+    val statusText = if (connection.connected) "已连接" else "已断开"
+    val statusTone = if (connection.connected) semantic.sage else semantic.subtle
+    val statusBackground = if (connection.connected) {
+        semantic.sageSoft
+    } else {
+        semantic.line.copy(alpha = 0.20f)
+    }
+    val ruleName = ConnectionLabels.ruleName(connection.rule, customRuleNames)
+    val nodeName = connection.nodeName.withoutNodeFlagEmoji().ifBlank {
+        if (connection.direct) "直连" else "当前节点"
+    }
+    val outboundMode = when {
+        connection.direct -> "直连"
+        nodeName == "拦截" -> "阻断"
+        else -> "代理"
+    }
+
+    UnifiedDialog(
+        title = "连接详情",
+        onDismissRequest = onDismiss,
+        confirmText = "关闭",
+        onConfirm = onDismiss,
+        contentScrollable = true,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = statusBackground,
+                tonalElevation = 0.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(statusTone),
+                    )
+                    Text(
+                        statusText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusTone,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            Text(
+                ConnectionLabels.formatBytes(
+                    connection.uploadBytes + connection.downloadBytes,
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = semantic.muted,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            connection.host.ifBlank { "未知目标" },
+            modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontSize = 16.sp,
+                lineHeight = 21.sp,
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            connection.destination.ifBlank { "-" },
+            modifier = Modifier.padding(top = 2.dp),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+            ),
+            color = semantic.muted,
+        )
+        Spacer(Modifier.height(10.dp))
+        CompactDivider()
+        ConnectionDetailRow("状态", statusText)
+        CompactDivider()
+        ConnectionDetailRow(
+            "网络",
+            connection.network.trim().uppercase().ifBlank { "-" },
+        )
+        CompactDivider()
+        ConnectionDetailRow("协议", connection.protocol.ifBlank { "-" })
+        CompactDivider()
+        ConnectionDetailRow("节点", nodeName)
+        CompactDivider()
+        ConnectionDetailRow("出站方式", outboundMode)
+        CompactDivider()
+        ConnectionDetailRow("匹配规则", ruleName)
+        CompactDivider()
+        ConnectionDetailRow(
+            "规则内容",
+            connection.rule.trim().ifBlank { "-" },
+            monospace = true,
+        )
+        CompactDivider()
+        ConnectionDetailRow("上传", ConnectionLabels.formatBytes(connection.uploadBytes))
+        CompactDivider()
+        ConnectionDetailRow("下载", ConnectionLabels.formatBytes(connection.downloadBytes))
+        CompactDivider()
+        ConnectionDetailRow("建立时间", formatConnectionTime(connection.createdAt))
+        if (!connection.connected) {
+            CompactDivider()
+            ConnectionDetailRow("断开时间", formatConnectionTime(connection.closedAt))
+        }
+        CompactDivider()
+        ConnectionDetailRow("连接 ID", connection.id.ifBlank { "-" }, monospace = true)
+    }
+}
+
+@Composable
+private fun ConnectionDetailRow(
+    label: String,
+    value: String,
+    monospace: Boolean = false,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            label,
+            modifier = Modifier.width(70.dp),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.5.sp,
+                lineHeight = 15.sp,
+            ),
+            color = AppSemanticColors.muted,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            value,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (monospace) FontWeight.Normal else FontWeight.Medium,
+        )
+    }
+}
+
+private val CONNECTION_TIME_FORMATTER =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
+        .withZone(ZoneId.systemDefault())
+
+private fun formatConnectionTime(timestamp: Long): String {
+    if (timestamp <= 0L) return "-"
+    return CONNECTION_TIME_FORMATTER.format(Instant.ofEpochMilli(timestamp))
 }
 
 @Composable

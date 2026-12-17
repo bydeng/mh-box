@@ -76,6 +76,13 @@ class ConnectionsStateTest {
         assertEquals("中国大陆域名", ConnectionLabels.ruleName("rule_set=[cn-domain cn-ip]"))
         assertEquals("哔哩哔哩直连", ConnectionLabels.ruleName("rule_set=bilibili"))
         assertEquals("YouTube QUIC 拦截", ConnectionLabels.ruleName("rule_set=youtube"))
+        assertEquals(
+            "YouTube QUIC 拦截",
+            ConnectionLabels.ruleName(
+                "AND,((RULE-SET,mhbox-youtube),(NETWORK,UDP),(DST-PORT,443))",
+            ),
+        )
+        assertEquals("YouTube QUIC 拦截", ConnectionLabels.ruleName("RuleSet,mhbox-youtube"))
         assertEquals("强制代理", ConnectionLabels.ruleName("domain_suffix=[github.com githubusercontent.com]"))
         assertEquals("哔哩哔哩直连", ConnectionLabels.ruleName("domain_suffix=[bilibili.com hdslb.com]"))
         assertEquals("局域网直连", ConnectionLabels.ruleName("ip_is_private=true"))

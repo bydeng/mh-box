@@ -1,8 +1,8 @@
 # mh-box
 
 mh-box 是使用 Jetpack Compose、Material 3、Android `VpnService` 和 mihomo
-的独立 Android VPN 客户端。应用不生成节点、代理组或主分流规则；运行时只执行
-用户导入的完整 mihomo YAML 配置。
+的独立 Android VPN 客户端。应用不生成节点或代理组；运行时执行用户导入的完整
+mihomo YAML 配置，并只额外注入一条内置 YouTube QUIC 阻断规则。
 
 ## 外部配置
 
@@ -10,14 +10,18 @@ mh-box 是使用 Jetpack Compose、Material 3、Android `VpnService` 和 mihomo
 - 下载后先由锁定版本的 mihomo 解析器严格校验，再原子保存原始配置。
 - 可保存多个完整配置并按 Clash Verge 的方式启用、更新或删除。
 - 代理、策略组、规则、规则提供者、嗅探和 DNS 均由导入配置决定。
+- 内置 `mhbox-youtube` 使用随包 `geosite-youtube.mrs`，拒绝 YouTube 的
+  UDP/443 QUIC，并始终排在配置中的 YouTube 规则之前，使流量回退到 TCP。
 - 旧版单节点订阅、收藏和规则数据仍保留且可读取，但不会覆盖或注入完整配置。
 - 配置中仅允许受管 home 目录内的相对本地资源路径；缺少本地规则文件会在导入
   时直接报错，不会跳过。
 
 Android 适配层只接管运行环境所必需的内容：Mixed 端口、仅回环且随机的控制器
 端口/密钥、TUN 文件描述符、应用白名单/黑名单、IPv6 防旁路、前台服务、通知、
-磁贴、Wi-Fi 自动断开与状态展示。导入配置中的其他监听器或 `tunnels` 若无法在
-Android 生命周期内安全运行，会明确拒绝，而不是悄悄删除。
+磁贴、Wi-Fi 自动断开与状态展示。远程规则/代理提供者的启动等待上限为 20 秒，
+超时会取消下载、清理内核并给出错误，避免一直停在“正在连接”。导入配置中的其他
+监听器或 `tunnels` 若无法在 Android 生命周期内安全运行，会明确拒绝，而不是
+悄悄删除。
 
 应用内更新采用完整 Release 流程：检查最新 GitHub Release、探测和切换加速线路、
 下载 APK、校验包名/版本/签名后调起系统安装。更新源只指向 `bydeng/mh-box`。
@@ -77,8 +81,15 @@ Android 生命周期内安全运行，会明确拒绝，而不是悄悄删除。
 - `gomobile`：Sagernet `v0.2.0-beta.2`（Go 1.27 构建所需）
 - NDK：`27.2.12479018`
 - `app/libs/mihomo-mobile.aar` SHA-256：
-  `a0312c120b6571acbfd5967d30e7977631f5251e671f56f600eb07d13d06e971`
+  `3f7abc261d1048cb9f8d7473624c6094e67e514ec1d702d0a1fe026278d13127`
 - 许可证：GPLv3，完整文本见 `THIRD_PARTY_NOTICES/mihomo-LICENSE.txt`
+
+## 图标与许可
+
+应用图标、通知、快捷磁贴和设置页品牌图标使用 Lucide 的
+[`shield-check`](https://github.com/lucide-icons/lucide/blob/main/icons/shield-check.svg)。
+原图标为 ISC 许可，完整文本见 `THIRD_PARTY_NOTICES/lucide-LICENSE.txt`，并随
+APK 打包到 `assets/licenses/lucide-LICENSE.txt`。
 
 解析官方最新稳定版并从源码重新生成 AAR：
 

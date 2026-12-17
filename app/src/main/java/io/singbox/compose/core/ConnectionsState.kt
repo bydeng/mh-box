@@ -168,6 +168,7 @@ object ConnectionLabels {
         "private_domain" to "局域网直连",
         "ads" to "广告拦截",
         "category-ads-all" to "广告拦截",
+        "mhbox-youtube" to "YouTube QUIC 拦截",
         "youtube" to "YouTube",
         "google" to "Google",
         "telegram" to "Telegram",
@@ -210,6 +211,12 @@ object ConnectionLabels {
         customRuleNamesByTag: Map<String, String> = emptyMap(),
     ): String {
         val raw = rule.trim()
+        if (raw.contains("mhbox-youtube", ignoreCase = true) &&
+            raw.contains("NETWORK,UDP", ignoreCase = true) &&
+            raw.contains("DST-PORT,443", ignoreCase = true)
+        ) {
+            return "YouTube QUIC 拦截"
+        }
         if (raw.isBlank() ||
             raw.equals("final", ignoreCase = true) ||
             raw.equals("match", ignoreCase = true)
