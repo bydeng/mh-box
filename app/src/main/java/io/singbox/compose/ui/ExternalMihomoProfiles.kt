@@ -159,6 +159,133 @@ fun ExternalMihomoProfilesCard(
     }
 }
 
+/** Minimal configuration library used by the classic configuration tab. */
+@Composable
+fun ExternalMihomoProfilesList(
+    snapshot: UiSnapshot,
+    actions: AppUiActions,
+    modifier: Modifier = Modifier,
+    openImportRequest: Int = 0,
+) {
+    var showDialog by remember { mutableStateOf(false) }
+    var busyId by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(openImportRequest) {
+        if (openImportRequest > 0) showDialog = true
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (snapshot.mihomoProfiles.isEmpty()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Text(
+                    "暂无配置",
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 16.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        snapshot.mihomoProfiles.forEach { profile ->
+            val selected = profile.id == snapshot.selectedMihomoProfile?.id
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { actions.onSelectMihomoProfile(profile.id) },
+                shape = RoundedCornerShape(14.dp),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            profile.name,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (selected) {
+                            Text(
+                                "当前",
+                                modifier = Modifier.padding(start = 8.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    Text(
+                        profile.url,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                busyId = profile.id
+                                message = ""
+                                scope.launch {
+                                    runCatching { actions.onUpdateMihomoProfile(profile.id) }
+                                        .onSuccess { message = "已更新 ${it.name}" }
+                                        .onFailure { message = it.message ?: "更新失败" }
+                                    busyId = null
+                                }
+                            },
+                            enabled = busyId == null,
+                        ) { Text(if (busyId == profile.id) "更新中" else "更新") }
+                        TextButton(
+                            onClick = { actions.onDeleteMihomoProfile(profile.id) },
+                            enabled = busyId == null,
+                        ) { Text("删除") }
+                    }
+                    if (busyId == profile.id) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
+        if (message.isNotBlank()) {
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    if (showDialog) {
+        ImportMihomoDialog(
+            onDismiss = { showDialog = false },
+            onImport = { draft ->
+                val imported = actions.onImportMihomoProfile(draft)
+                message = "已导入 ${imported.name}"
+                showDialog = false
+                imported
+            },
+        )
+    }
+}
+
 @Composable
 private fun ImportMihomoDialog(
     onDismiss: () -> Unit,

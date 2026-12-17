@@ -209,7 +209,7 @@ fun SingBoxApp(
                         AppTab.NODES -> NodesScreen(
                             snapshot = snapshot,
                             externalProfiles = {
-                                ExternalMihomoProfilesCard(
+                                ExternalMihomoProfilesList(
                                     snapshot = snapshot,
                                     actions = actions,
                                     openImportRequest = fullConfigImportRequest,

@@ -5,14 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -59,27 +54,6 @@ fun NodesScreen(
                 modifier = Modifier.padding(horizontal = AppDimens.ScreenHorizontal),
             ) {
                 externalProfiles()
-            }
-        }
-        item(key = "config-note") {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = AppDimens.ScreenHorizontal,
-                        end = AppDimens.ScreenHorizontal,
-                        top = 12.dp,
-                    ),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-            ) {
-                Text(
-                    "代理节点、策略组、分流规则、规则提供者和 DNS 均来自导入的完整配置。" +
-                        "连接后可在“代理”页切换策略组中的节点。",
-                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 14.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AppSemanticColors.muted,
-                )
             }
         }
     }
