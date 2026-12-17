@@ -42,15 +42,21 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.random.Random
 
 /**
  * Android lifecycle and status adapter for the single mihomo engine.
@@ -75,8 +81,10 @@ class MihomoVpnService : VpnService() {
     private var activeExternalMihomo = false
     private var controllerPort = 0
     private var controllerSecret = ""
+    private var proxyGroupOrder: List<String> = emptyList()
     private var pollJob: Job? = null
     private var latencyJob: Job? = null
+    private var proxyGroupTestJob: Job? = null
     private var lastUploadTotal = -1L
     private var lastDownloadTotal = -1L
     private val previousConnections = linkedMapOf<String, ConnectionInfo>()
@@ -134,7 +142,8 @@ class MihomoVpnService : VpnService() {
             ServiceController.ACTION_TEST_PROXY_GROUP -> {
                 val group = intent.getStringExtra(ServiceController.EXTRA_PROXY_GROUP).orEmpty()
                 if (coreStarted && group.isNotBlank()) {
-                    scope.launch { testProxyGroup(group) }
+                    proxyGroupTestJob?.cancel()
+                    proxyGroupTestJob = scope.launch { testProxyGroup(group) }
                 }
             }
             null -> repository.loadActiveService()?.let { active ->
@@ -275,6 +284,9 @@ class MihomoVpnService : VpnService() {
                     stack = stack,
                 )
                 MihomoNative.start(normalized, home.absolutePath)
+                proxyGroupOrder = runCatching {
+                    JSONArray(MihomoNative.proxyGroupOrder()).stringsOrEmpty()
+                }.getOrDefault(emptyList())
                 // Ownership has transferred to sing-tun, which closes it in
                 // MihomoNative.stop().
                 pendingEngineFd = 0
@@ -452,7 +464,7 @@ class MihomoVpnService : VpnService() {
 
     private fun refreshProxyGroups() {
         val root = JSONObject(controllerRequest("GET", "/proxies"))
-        ProxyGroupsBus.update(ProxyGroupsParser.parse(root))
+        ProxyGroupsBus.update(ProxyGroupsParser.parse(root, proxyGroupOrder))
     }
 
     private suspend fun selectProxy(group: String, proxy: String) {
@@ -474,16 +486,59 @@ class MihomoVpnService : VpnService() {
     private suspend fun testProxyGroup(group: String) {
         ProxyGroupsBus.loading()
         runCatching {
-            val encodedGroup = URLEncoder.encode(group, StandardCharsets.UTF_8.name())
-                .replace("+", "%20")
-            val encodedUrl = URLEncoder.encode(LATENCY_TEST_URL, StandardCharsets.UTF_8.name())
-            controllerRequest(
-                "GET",
-                "/group/$encodedGroup/delay?url=$encodedUrl&timeout=5000",
-            )
+            val members = ProxyGroupsBus.state.value.groups
+                .firstOrNull { it.name == group }
+                ?.options
+                ?.map { it.name }
+                ?.distinct()
+                .orEmpty()
+            require(members.isNotEmpty()) { "策略组没有可测速节点" }
+            val concurrency = Semaphore(MAX_PROXY_DELAY_CONCURRENCY)
+            coroutineScope {
+                members.mapIndexed { index, member ->
+                    async {
+                        concurrency.withPermit {
+                            // Stagger only the first request; retries release
+                            // their semaphore slot like Clash Verge Rev.
+                            if (index > 0) delay(Random.nextLong(MAX_DELAY_STAGGER_MS))
+                            measureProxyDelay(member)
+                        }
+                    }
+                }.awaitAll()
+            }
             refreshProxyGroups()
         }.onFailure {
             ProxyGroupsBus.failure(it.message?.takeIf(String::isNotBlank) ?: "策略组测速失败")
+        }
+    }
+
+    private suspend fun measureProxyDelay(proxy: String) {
+        val startedAt = System.nanoTime()
+        var measured = false
+        repeat(2) { attempt ->
+            try {
+                val encodedProxy = URLEncoder.encode(proxy, StandardCharsets.UTF_8.name())
+                    .replace("+", "%20")
+                val encodedUrl = URLEncoder.encode(LATENCY_TEST_URL, StandardCharsets.UTF_8.name())
+                val body = controllerRequest(
+                    method = "GET",
+                    path = "/proxies/$encodedProxy/delay?url=$encodedUrl&timeout=$DEFAULT_DELAY_TIMEOUT_MS",
+                    readTimeoutMs = CONTROLLER_DELAY_READ_TIMEOUT_MS,
+                )
+                val delay = JSONObject(body).optInt("delay", 0)
+                if (delay in 1 until DEFAULT_DELAY_TIMEOUT_MS) {
+                    measured = true
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                measured = false
+            }
+            if (measured || attempt == 1) {
+                val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
+                if (elapsedMs < MIN_DELAY_DISPLAY_MS) delay(MIN_DELAY_DISPLAY_MS - elapsedMs)
+                return
+            }
         }
     }
 
@@ -532,12 +587,13 @@ class MihomoVpnService : VpnService() {
         method: String,
         path: String,
         body: String? = null,
+        readTimeoutMs: Int = 5_000,
     ): String {
         val connection = URL("http://127.0.0.1:$controllerPort$path")
             .openConnection() as HttpURLConnection
         connection.requestMethod = method
         connection.connectTimeout = 3_000
-        connection.readTimeout = 5_000
+        connection.readTimeout = readTimeoutMs
         connection.setRequestProperty("Authorization", "Bearer $controllerSecret")
         connection.setRequestProperty("Accept", "application/json")
         try {
@@ -594,7 +650,8 @@ class MihomoVpnService : VpnService() {
                 runCatching {
                     controllerRequest(
                         "GET",
-                        "/proxies/$encodedTag/delay?url=$encodedUrl&timeout=5000",
+                        "/proxies/$encodedTag/delay?url=$encodedUrl&timeout=$DEFAULT_DELAY_TIMEOUT_MS",
+                        readTimeoutMs = CONTROLLER_DELAY_READ_TIMEOUT_MS,
                     )
                 }.onSuccess { body ->
                     val delay = JSONObject(body).optInt("delay")
@@ -701,6 +758,7 @@ class MihomoVpnService : VpnService() {
         coreStarted = false
         controllerPort = 0
         controllerSecret = ""
+        proxyGroupOrder = emptyList()
         AppNetworking.setMixedProxyPort(AppNetworking.DEFAULT_MIXED_PROXY_PORT)
         activeRawConfig = ""
         activeNodeName = ""
@@ -781,7 +839,12 @@ class MihomoVpnService : VpnService() {
     private companion object {
         const val TAG = "MihomoVpnService"
         const val MAX_CONTROLLER_RESPONSE_BYTES = 8 * 1024 * 1024
-        const val LATENCY_TEST_URL = "https://www.gstatic.com/generate_204"
+        const val LATENCY_TEST_URL = "http://cp.cloudflare.com/generate_204"
+        const val DEFAULT_DELAY_TIMEOUT_MS = 10_000
+        const val MAX_PROXY_DELAY_CONCURRENCY = 36
+        const val MAX_DELAY_STAGGER_MS = 200L
+        const val MIN_DELAY_DISPLAY_MS = 500L
+        const val CONTROLLER_DELAY_READ_TIMEOUT_MS = 12_000
         const val ACTIVE_PROFILE_PREFIX = "@mihomo-profile:"
     }
 }

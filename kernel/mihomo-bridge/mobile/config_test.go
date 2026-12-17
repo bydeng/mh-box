@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/metacubex/mihomo/hub/executor"
 )
 
 func TestPinnedMihomoAcceptsNativeConfigAndOfflineMrs(t *testing.T) {
@@ -300,6 +302,31 @@ func TestPinnedMihomoRejectsUnknownTopLevelField(t *testing.T) {
 	}
 	if _, err = parse(string(content), home); err == nil {
 		t.Fatal("mihomo validation unexpectedly accepted an unknown top-level field")
+	}
+}
+
+func TestProxyGroupOrderPutsManualGroupsFirstThenRuleOrder(t *testing.T) {
+	content := `proxies:
+  - {name: node, type: socks5, server: example.com, port: 1080}
+proxy-groups:
+  - {name: manual-a, type: select, proxies: [node]}
+  - {name: auto-first, type: url-test, proxies: [node], url: "https://example.com", interval: 60}
+  - {name: manual-b, type: select, proxies: [node]}
+  - {name: fallback-second, type: fallback, proxies: [node], url: "https://example.com", interval: 60}
+  - {name: auto-tail, type: url-test, proxies: [node], url: "https://example.com", interval: 60}
+rules:
+  - DOMAIN,first.example,auto-first
+  - DOMAIN,second.example,fallback-second
+  - MATCH,auto-tail
+`
+	cfg, err := executor.ParseWithBytes([]byte(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(computeProxyGroupOrder(content, cfg), ",")
+	want := "manual-a,manual-b,auto-first,fallback-second,auto-tail"
+	if got != want {
+		t.Fatalf("unexpected group order: got %s want %s", got, want)
 	}
 }
 

@@ -16,7 +16,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -38,10 +37,6 @@ import io.singbox.compose.ui.AppViewModel
 import io.singbox.compose.ui.AppUiActions
 import io.singbox.compose.ui.MorandiTheme
 import io.singbox.compose.ui.SingBoxApp
-import io.singbox.compose.ui.flclash.FlClashMainScreen
-import io.singbox.compose.ui.flclash.FlClashTheme
-import io.singbox.compose.ui.flclash.UiStyleMode
-import io.singbox.compose.ui.flclash.UiStyleModeStore
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -75,8 +70,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
             val connection by ConnectionStateBus.state.collectAsStateWithLifecycle()
-            val styleStore = remember { UiStyleModeStore(applicationContext) }
-            var uiStyleMode by remember { mutableStateOf(styleStore.load()) }
 
             val actions = AppUiActions(
                 onStartConnection = {
@@ -198,10 +191,6 @@ class MainActivity : ComponentActivity() {
                                 ServiceController.closeConnections(this@MainActivity)
                             },
                             onTheme = viewModel::updateTheme,
-                            onStyleMode = { mode ->
-                                styleStore.save(mode)
-                                uiStyleMode = mode
-                            },
                             onBypassLan = {
                                 viewModel.setBypassLan(it)
                             },
@@ -222,22 +211,12 @@ class MainActivity : ComponentActivity() {
                             },
                 onRestartConnection = ::restartVpnNow,
             )
-            if (uiStyleMode == UiStyleMode.FLCLASH) {
-                FlClashTheme(snapshot.settings.themeMode) {
-                    FlClashMainScreen(
-                        snapshot = snapshot,
-                        connection = connection,
-                        actions = actions,
-                    )
-                }
-            } else {
-                MorandiTheme(snapshot.settings.themeMode) {
-                    SingBoxApp(
-                        snapshot = snapshot,
-                        connection = connection,
-                        actions = actions,
-                    )
-                }
+            MorandiTheme(snapshot.settings.themeMode) {
+                SingBoxApp(
+                    snapshot = snapshot,
+                    connection = connection,
+                    actions = actions,
+                )
             }
         }
         window.decorView.post { requestQuickTileIfNeeded() }

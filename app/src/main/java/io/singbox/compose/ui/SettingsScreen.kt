@@ -105,7 +105,6 @@ import kotlinx.coroutines.withContext
 fun SettingsScreen(
     snapshot: UiSnapshot,
     onTheme: (ThemeMode) -> Unit,
-    onSwitchToFlClash: () -> Unit,
     onAppProxy: (AppProxyMode, Set<String>) -> Unit,
     onConfirmAppListAccess: () -> Unit,
     onBlockedWifi: (Set<String>) -> Unit,
@@ -368,10 +367,6 @@ fun SettingsScreen(
         SectionLabel("外观", modifier = Modifier.padding(horizontal = 4.dp))
         Spacer(Modifier.height(6.dp))
         ThemeSelector(snapshot.settings.themeMode, onTheme)
-        Spacer(Modifier.height(10.dp))
-        SectionLabel("界面风格", modifier = Modifier.padding(horizontal = 4.dp))
-        Spacer(Modifier.height(6.dp))
-        ClassicUiStyleSelector(onSwitchToFlClash)
     }
 
     if (showApps) {
@@ -589,64 +584,6 @@ private fun ThemeSelector(selected: ThemeMode, onSelected: (ThemeMode) -> Unit) 
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = if (active) {
                             if (dark) MaterialTheme.colorScheme.onPrimaryContainer else AppSemanticColors.sage
-                        } else {
-                            AppSemanticColors.muted
-                        },
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ClassicUiStyleSelector(onSwitchToFlClash: () -> Unit) {
-    val dark = LocalIsDarkTheme.current
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            AppSemanticColors.line.copy(alpha = 0.85f),
-        ),
-        tonalElevation = 0.dp,
-    ) {
-        Row(
-            modifier = Modifier.padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            listOf(
-                "经典界面" to false,
-                "FlClash" to true,
-            ).forEach { (label, isFlClash) ->
-                val active = !isFlClash
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            if (active) {
-                                if (dark) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.82f)
-                                } else {
-                                    MaterialTheme.colorScheme.surface
-                                }
-                            } else {
-                                Color.Transparent
-                            },
-                        )
-                        .clickable(enabled = !active, onClick = onSwitchToFlClash),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
-                        color = if (active) {
-                            if (dark) MaterialTheme.colorScheme.primary else AppSemanticColors.sage
                         } else {
                             AppSemanticColors.muted
                         },

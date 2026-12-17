@@ -70,6 +70,8 @@ internal object MihomoNative {
 
     fun isRunning(): Boolean = invoke("isRunning", emptyArray()) as Boolean
 
+    fun proxyGroupOrder(): String = invoke("proxyGroupOrder", emptyArray()) as String
+
     fun version(): String = invoke("version", emptyArray()) as String
 
     private fun invoke(

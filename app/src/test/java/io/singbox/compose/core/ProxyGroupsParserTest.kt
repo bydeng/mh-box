@@ -40,6 +40,11 @@ class ProxyGroupsParserTest {
         val unavailable = main.options.first { it.name == "日本 02" }
         assertFalse(unavailable.alive)
         assertEquals(null, unavailable.delayMs)
+        assertEquals(ProxyDelayStatus.TIMEOUT, unavailable.delayStatus)
+        assertEquals(
+            ProxyDelayStatus.MEASURED,
+            main.options.first { it.name == "香港 01" }.delayStatus,
+        )
         assertFalse(groups.last().selectable)
         assertEquals("URLTest", groups.last().type)
         assertEquals(null, groups.last().icon)

@@ -30,9 +30,10 @@ import (
 
 var lifecycle struct {
 	sync.Mutex
-	running bool
-	home    string
-	tun     io.Closer
+	running    bool
+	home       string
+	tun        io.Closer
+	groupOrder []string
 }
 
 const shutdownConfig = `
@@ -88,6 +89,7 @@ func Start(configText string, home string) (returnErr error) {
 		}
 	}()
 	tunOptions := cfg.General.Tun
+	lifecycle.groupOrder = computeProxyGroupOrder(configText, cfg)
 	manualAndroidTun := tunOptions.Enable && tunOptions.FileDescriptor > 0
 	if manualAndroidTun {
 		// Match ClashMetaForAndroid's JNI bridge: apply the profile with its
@@ -150,7 +152,59 @@ func stopLocked() error {
 	executor.Shutdown()
 	lifecycle.running = false
 	lifecycle.home = ""
+	lifecycle.groupOrder = nil
 	return nil
+}
+
+// ProxyGroupOrder returns policy groups in UI order: manual Selector groups
+// first in profile order, then remaining groups in the order their first rule
+// references them. Unreferenced groups follow in profile order.
+func ProxyGroupOrder() string {
+	lifecycle.Lock()
+	defer lifecycle.Unlock()
+	encoded, _ := json.Marshal(lifecycle.groupOrder)
+	return string(encoded)
+}
+
+func computeProxyGroupOrder(configText string, cfg *config.Config) []string {
+	var document struct {
+		ProxyGroups []struct {
+			Name string `yaml:"name"`
+			Type string `yaml:"type"`
+		} `yaml:"proxy-groups"`
+	}
+	if err := yaml.Unmarshal([]byte(configText), &document); err != nil {
+		return nil
+	}
+	order := make([]string, 0, len(document.ProxyGroups))
+	seen := map[string]bool{}
+	for _, group := range document.ProxyGroups {
+		if strings.EqualFold(group.Type, "select") && !seen[group.Name] {
+			seen[group.Name] = true
+			order = append(order, group.Name)
+		}
+	}
+	for _, rule := range cfg.Rules {
+		adapter := rule.Adapter()
+		if adapter != "" && !seen[adapter] {
+			// Only policy groups belong in this order, not DIRECT/REJECT or a
+			// proxy node targeted directly by a rule.
+			for _, group := range document.ProxyGroups {
+				if adapter == group.Name {
+					seen[adapter] = true
+					order = append(order, adapter)
+					break
+				}
+			}
+		}
+	}
+	for _, group := range document.ProxyGroups {
+		if !seen[group.Name] {
+			seen[group.Name] = true
+			order = append(order, group.Name)
+		}
+	}
+	return order
 }
 
 // IsRunning is used by the Android adapter as a final lifecycle assertion.

@@ -14,7 +14,7 @@ import io.singbox.compose.data.ThemeMode
 import io.singbox.compose.data.TunImplementation
 
 /**
- * Single business-action surface shared by the classic and FlClash UIs.
+ * Single business-action surface for the application UI.
  * Navigation and confirmation presentation stay in each UI shell; state and
  * service mutations enter through this object.
  */
@@ -50,7 +50,6 @@ data class AppUiActions(
     val onClearCache: () -> Unit,
     val onCloseAllConnections: () -> Unit,
     val onTheme: (ThemeMode) -> Unit,
-    val onStyleMode: (io.singbox.compose.ui.flclash.UiStyleMode) -> Unit,
     val onBypassLan: (Boolean) -> Unit,
     val onBlockQuic: (Boolean) -> Unit,
     val onBlockAds: (Boolean) -> Unit,

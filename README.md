@@ -6,7 +6,7 @@ mh-box 是使用 Jetpack Compose、Material 3、Android `VpnService` 和 mihomo
 
 ## 外部配置
 
-- 在“节点”或 FlClash 风格的“配置”页输入完整 Clash/mihomo YAML 的 HTTPS 链接。
+- 在首页右上角点击导入配置文件图标，输入完整 Clash/mihomo YAML 的 HTTPS 链接。
 - 下载后先由锁定版本的 mihomo 解析器严格校验，再原子保存原始配置。
 - 可保存多个完整配置并按 Clash Verge 的方式启用、更新或删除。
 - 代理、策略组、规则、规则提供者、嗅探和 DNS 均由导入配置决定。
@@ -54,7 +54,7 @@ Android 生命周期内安全运行，会明确拒绝，而不是悄悄删除。
 - `gomobile`：Sagernet `v0.2.0-beta.2`（Go 1.27 构建所需）
 - NDK：`27.2.12479018`
 - `app/libs/mihomo-mobile.aar` SHA-256：
-  `e5542c3cc5d8fa63263fc710e807f69c71c03127a91350296b67101085b8d1ff`
+  `9e002e43e8f0b4c776f6bf81c38b2652872f5f9471aab032de854a014142b3f8`
 - 许可证：GPLv3，完整文本见 `THIRD_PARTY_NOTICES/mihomo-LICENSE.txt`
 
 从固定 Go 模块校验和重新生成 AAR：

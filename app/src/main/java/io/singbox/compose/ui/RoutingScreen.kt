@@ -44,6 +44,7 @@ import io.singbox.compose.R
 import io.singbox.compose.core.ConnectionStateBus
 import io.singbox.compose.core.ProxyGroupState
 import io.singbox.compose.core.ProxyGroupsBus
+import io.singbox.compose.core.ProxyDelayStatus
 import io.singbox.compose.core.ProxyOptionState
 import io.singbox.compose.core.VpnStatus
 import io.singbox.compose.data.UiSnapshot
@@ -467,15 +468,20 @@ private fun ProxyOptionCard(
 private fun ProxyDelayBadge(option: ProxyOptionState) {
     val semantic = AppSemanticColors
     val color = when {
-        !option.alive -> semantic.rose
-        option.delayMs == null -> MaterialTheme.colorScheme.primary
+        !option.alive ||
+            option.delayStatus == ProxyDelayStatus.ERROR ||
+            option.delayStatus == ProxyDelayStatus.TIMEOUT -> semantic.rose
+        option.delayStatus == ProxyDelayStatus.UNTESTED -> MaterialTheme.colorScheme.primary
+        option.delayMs == null -> semantic.subtle
         option.delayMs <= 150 -> semantic.sage
         option.delayMs <= 300 -> semantic.sand
         else -> semantic.rose
     }
     val label = when {
-        !option.alive -> "不可用"
-        option.delayMs == null -> "检测"
+        option.delayStatus == ProxyDelayStatus.TIMEOUT -> "超时"
+        !option.alive || option.delayStatus == ProxyDelayStatus.ERROR -> "错误"
+        option.delayStatus == ProxyDelayStatus.UNTESTED -> "未测速"
+        option.delayMs == null -> "未测速"
         else -> "${option.delayMs} ms"
     }
     Surface(

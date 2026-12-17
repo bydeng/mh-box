@@ -4,12 +4,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 
+enum class ProxyDelayStatus {
+    UNTESTED,
+    MEASURED,
+    TIMEOUT,
+    ERROR,
+}
+
 data class ProxyOptionState(
     val name: String,
     val type: String,
     val delayMs: Int? = null,
     val alive: Boolean = true,
     val selected: Boolean = false,
+    val delayStatus: ProxyDelayStatus = ProxyDelayStatus.UNTESTED,
 )
 
 data class ProxyGroupState(
@@ -54,7 +62,10 @@ object ProxyGroupsBus {
 }
 
 internal object ProxyGroupsParser {
-    fun parse(root: JSONObject): List<ProxyGroupState> {
+    fun parse(
+        root: JSONObject,
+        preferredOrder: List<String> = emptyList(),
+    ): List<ProxyGroupState> {
         val proxies = root.optJSONObject("proxies") ?: JSONObject()
         data class Status(
             val type: String,
@@ -94,6 +105,18 @@ internal object ProxyGroupsParser {
                     val optionName = all.optString(index).takeIf(String::isNotBlank)
                         ?: continue
                     val status = statuses[optionName]
+                    val history = proxies.optJSONObject(optionName)?.optJSONArray("history")
+                    val lastDelay = if (history != null && history.length() > 0) {
+                        history.optJSONObject(history.length() - 1)?.optInt("delay", 0) ?: 0
+                    } else {
+                        null
+                    }
+                    val delayStatus = when {
+                        lastDelay == null -> ProxyDelayStatus.UNTESTED
+                        lastDelay > 100_000 -> ProxyDelayStatus.ERROR
+                        lastDelay <= 0 || lastDelay >= 10_000 -> ProxyDelayStatus.TIMEOUT
+                        else -> ProxyDelayStatus.MEASURED
+                    }
                     add(
                         ProxyOptionState(
                             name = optionName,
@@ -101,6 +124,7 @@ internal object ProxyGroupsParser {
                             delayMs = status?.delay,
                             alive = status?.alive ?: true,
                             selected = optionName == selected,
+                            delayStatus = delayStatus,
                         ),
                     )
                 }
@@ -123,8 +147,12 @@ internal object ProxyGroupsParser {
             "relay" -> 4
             else -> 5
         }
+        val orderIndexes = preferredOrder.withIndex().associate { it.value to it.index }
         return groups.sortedWith(
-            compareBy<ProxyGroupState> { typePriority(it.type) }
+            compareBy<ProxyGroupState> {
+                orderIndexes[it.name] ?: Int.MAX_VALUE
+            }
+                .thenBy { typePriority(it.type) }
                 .thenBy { it.name.lowercase() },
         )
     }
