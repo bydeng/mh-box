@@ -15,7 +15,7 @@ class ProxyGroupsParserTest {
                 {
                   "proxies": {
                     "GLOBAL": {"type":"Fallback","now":"main","all":["main","DIRECT"]},
-                    "main": {"type":"Selector","now":"香港 01","all":["香港 01","日本 02","DIRECT"]},
+                    "main": {"type":"Selector","now":"香港 01","all":["香港 01","日本 02","DIRECT"],"icon":"https://example.com/main.svg"},
                     "auto": {"type":"URLTest","now":"日本 02","all":["香港 01","日本 02"]},
                     "香港 01": {
                       "type":"Vless","alive":true,
@@ -33,6 +33,7 @@ class ProxyGroupsParserTest {
         val main = groups.first()
         assertTrue(main.selectable)
         assertEquals("香港 01", main.selected)
+        assertEquals("https://example.com/main.svg", main.icon)
         assertTrue(main.options.first { it.name == "香港 01" }.selected)
         assertEquals(72, main.options.first { it.name == "香港 01" }.delayMs)
         assertEquals("Vless", main.options.first().type)
@@ -41,5 +42,6 @@ class ProxyGroupsParserTest {
         assertEquals(null, unavailable.delayMs)
         assertFalse(groups.last().selectable)
         assertEquals("URLTest", groups.last().type)
+        assertEquals(null, groups.last().icon)
     }
 }

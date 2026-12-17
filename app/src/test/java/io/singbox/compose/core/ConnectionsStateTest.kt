@@ -83,6 +83,24 @@ class ConnectionsStateTest {
     }
 
     @Test
+    fun mapsMihomoControllerRuleTypesAndPayloads() {
+        assertEquals("中国大陆域名", ConnectionLabels.ruleName("RuleSet,cn-domain"))
+        assertEquals("广告拦截", ConnectionLabels.ruleName("RuleSet,Category-Ads-All"))
+        assertEquals("Google", ConnectionLabels.ruleName("GeoSite,google"))
+        assertEquals("域名规则 · example.com", ConnectionLabels.ruleName("DomainSuffix,example.com"))
+        assertEquals("IP 规则 · 203.0.113.0/24", ConnectionLabels.ruleName("IPCIDR,203.0.113.0/24"))
+        assertEquals("默认路由", ConnectionLabels.ruleName("Match"))
+        assertEquals("My_Provider", ConnectionLabels.ruleName("RuleSet,My_Provider"))
+        assertEquals(
+            "自定义提供商",
+            ConnectionLabels.ruleName(
+                "RuleSet,custom-provider",
+                mapOf("custom-provider" to "自定义提供商"),
+            ),
+        )
+    }
+
+    @Test
     fun detectsDirectConnectionsAndPreservesRuleWhenClosed() {
         assertFalse(ConnectionLabels.isDirectOutbound("proxy", listOf("node-a")))
         assertEquals(

@@ -158,6 +158,25 @@ object ConnectionLabels {
         "custom-builtintelegramdomain" to "Telegram 域名",
         "custom-builtintelegram" to "Telegram IP",
     )
+    private val mihomoPayloadNames = mapOf(
+        "cn-domain" to "中国大陆域名",
+        "cn_domain" to "中国大陆域名",
+        "geosite-cn" to "中国大陆域名",
+        "cn-ip" to "中国大陆 IP",
+        "geoip-cn" to "中国大陆 IP",
+        "private" to "局域网直连",
+        "private_domain" to "局域网直连",
+        "ads" to "广告拦截",
+        "category-ads-all" to "广告拦截",
+        "youtube" to "YouTube",
+        "google" to "Google",
+        "telegram" to "Telegram",
+        "microsoft" to "Microsoft",
+        "github" to "GitHub",
+        "bilibili" to "哔哩哔哩",
+        "geolocation-!cn" to "国外网站",
+        "global" to "国外网站",
+    )
 
     fun nodeName(
         outbound: String,
@@ -191,7 +210,19 @@ object ConnectionLabels {
         customRuleNamesByTag: Map<String, String> = emptyMap(),
     ): String {
         val raw = rule.trim()
-        if (raw.isBlank() || raw.equals("final", ignoreCase = true)) return "默认路由"
+        if (raw.isBlank() ||
+            raw.equals("final", ignoreCase = true) ||
+            raw.equals("match", ignoreCase = true)
+        ) {
+            return "默认路由"
+        }
+        if ('=' !in raw && ',' in raw) {
+            val type = raw.substringBefore(',').trim()
+            val payload = raw.substringAfter(',').trim()
+            if (type.lowercase() in mihomoRuleTypes) {
+                return mihomoRuleName(type, payload, customRuleNamesByTag)
+            }
+        }
 
         val tags = ruleSetTagPattern.findAll(raw)
             .flatMap { match ->
@@ -258,4 +289,59 @@ object ConnectionLabels {
             String.format(Locale.US, "%.1f %s", scaled, units[unitIndex])
         }
     }
+
+    private fun mihomoRuleName(
+        type: String,
+        payload: String,
+        customRuleNamesByTag: Map<String, String>,
+    ): String {
+        customRuleNamesByTag[payload]?.trim()?.takeIf(String::isNotBlank)?.let { return it }
+        val payloadLower = payload.lowercase()
+        mihomoPayloadNames[payloadLower]?.let { return it }
+        return when (type.lowercase()) {
+            "match" -> "默认路由"
+            "ruleset" -> payload.ifBlank { "规则集" }
+            "geosite" -> if (payload.isBlank()) "GeoSite 域名规则" else "GeoSite · $payload"
+            "geoip" -> if (payload.isBlank()) "GeoIP 规则" else "GeoIP · $payload"
+            "domain", "domainsuffix", "domainkeyword", "domainregex", "domainwildcard" ->
+                if (payload.isBlank()) "域名规则" else "域名规则 · $payload"
+            "ipcidr", "srcipcidr", "ipsuffix" ->
+                if (payload.isBlank()) "IP 规则" else "IP 规则 · $payload"
+            "dstport", "srcport", "inport" ->
+                if (payload.isBlank()) "端口规则" else "端口规则 · $payload"
+            "network" -> if (payload.isBlank()) "网络规则" else "网络规则 · $payload"
+            "processname", "processpath", "processnameregex", "processpathregex",
+            "processnamewildcard", "processpathwildcard" -> "进程规则"
+            "and", "or", "not" -> "复合规则"
+            else -> payload.ifBlank { type }
+        }
+    }
+
+    private val mihomoRuleTypes = setOf(
+        "match",
+        "ruleset",
+        "geosite",
+        "geoip",
+        "domain",
+        "domainsuffix",
+        "domainkeyword",
+        "domainregex",
+        "domainwildcard",
+        "ipcidr",
+        "srcipcidr",
+        "ipsuffix",
+        "dstport",
+        "srcport",
+        "inport",
+        "network",
+        "processname",
+        "processpath",
+        "processnameregex",
+        "processpathregex",
+        "processnamewildcard",
+        "processpathwildcard",
+        "and",
+        "or",
+        "not",
+    )
 }

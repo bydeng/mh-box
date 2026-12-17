@@ -31,12 +31,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.SubcomposeAsyncImage
+import coil.compose.SubcomposeAsyncImageContent
 import io.singbox.compose.R
 import io.singbox.compose.core.ConnectionStateBus
 import io.singbox.compose.core.ProxyGroupState
@@ -259,12 +262,7 @@ private fun ProxyGroupHeader(
                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        painterResource(R.drawable.ic_page_routing),
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+                    ProxyGroupIcon(group.icon)
                 }
             }
             Column(
@@ -320,6 +318,33 @@ private fun ProxyGroupHeader(
             )
         }
     }
+}
+
+@Composable
+private fun ProxyGroupIcon(icon: String?) {
+    if (icon.isNullOrBlank()) {
+        ProxyGroupFallbackIcon()
+        return
+    }
+    SubcomposeAsyncImage(
+        model = icon,
+        contentDescription = null,
+        modifier = Modifier.size(25.dp),
+        contentScale = ContentScale.Fit,
+        loading = { ProxyGroupFallbackIcon() },
+        error = { ProxyGroupFallbackIcon() },
+        success = { SubcomposeAsyncImageContent() },
+    )
+}
+
+@Composable
+private fun ProxyGroupFallbackIcon() {
+    Icon(
+        painterResource(R.drawable.ic_page_routing),
+        contentDescription = null,
+        modifier = Modifier.size(22.dp),
+        tint = MaterialTheme.colorScheme.primary,
+    )
 }
 
 @Composable

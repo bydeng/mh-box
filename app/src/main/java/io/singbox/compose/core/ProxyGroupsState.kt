@@ -17,6 +17,7 @@ data class ProxyGroupState(
     val type: String,
     val selected: String,
     val options: List<ProxyOptionState>,
+    val icon: String? = null,
 ) {
     val selectable: Boolean
         get() = type.equals("Selector", ignoreCase = true)
@@ -110,6 +111,7 @@ internal object ProxyGroupsParser {
                     type = value.optString("type", "Proxy"),
                     selected = selected,
                     options = options,
+                    icon = value.optString("icon").takeIf(String::isNotBlank),
                 )
             }
         }
