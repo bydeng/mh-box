@@ -420,6 +420,7 @@ data class CustomRouteRule(
 }
 
 data class UiSnapshot(
+    val initialized: Boolean = false,
     val profiles: List<ProxyProfile> = emptyList(),
     val selectedProfileId: String? = null,
     val settings: AppSettings = AppSettings(),
@@ -430,14 +431,14 @@ data class UiSnapshot(
     val mihomoProfiles: List<MihomoProfileSummary> = emptyList(),
     val selectedMihomoProfileId: String? = null,
     val restartRequired: Boolean = false,
+    val dataRecoveryMessage: String? = null,
 ) {
     val selectedProfile: ProxyProfile?
-        get() = profiles.firstOrNull { it.id == selectedProfileId } ?: profiles.firstOrNull()
+        get() = selectedProfileId?.let { id -> profiles.firstOrNull { it.id == id } }
 
     val selectedMihomoProfile: MihomoProfileSummary?
         get() = selectedMihomoProfileId
             ?.let { selected -> mihomoProfiles.firstOrNull { it.id == selected } }
-            ?: mihomoProfiles.firstOrNull()
 }
 
 data class TrafficSnapshot(
@@ -461,6 +462,7 @@ data class StartRequest(
     val config: String,
     val nodeName: String,
     val externalMihomo: Boolean = false,
+    val runtimeMode: RuntimeMode = RuntimeMode.VPN,
 )
 
 data class ActiveServiceRecord(

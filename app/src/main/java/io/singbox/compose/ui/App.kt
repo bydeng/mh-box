@@ -5,11 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,6 +38,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -65,6 +61,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.singbox.compose.core.ServiceController
+import io.singbox.compose.core.ControllerConsumer
+import io.singbox.compose.core.ControllerPolling
 import io.singbox.compose.R
 import io.singbox.compose.core.VpnConnectionState
 import io.singbox.compose.core.VpnStatus
@@ -96,6 +94,14 @@ fun SingBoxApp(
     connection: VpnConnectionState,
     actions: AppUiActions,
 ) {
+    if (!snapshot.initialized) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+        )
+        return
+    }
     var tab by remember { mutableStateOf(AppTab.HOME) }
     var fullConfigImportRequest by remember { mutableIntStateOf(0) }
     val tabHistory = remember { mutableStateListOf<AppTab>() }
@@ -103,6 +109,12 @@ fun SingBoxApp(
     val scope = rememberCoroutineScope()
     val semantic = AppSemanticColors
     val context = LocalContext.current
+
+    LaunchedEffect(snapshot.dataRecoveryMessage) {
+        snapshot.dataRecoveryMessage?.takeIf(String::isNotBlank)?.let { message ->
+            snackbar.showSnackbar("数据恢复：$message")
+        }
+    }
 
     fun navigateTo(target: AppTab) {
         if (target == tab) return
@@ -112,6 +124,19 @@ fun SingBoxApp(
             tabHistory.add(tab)
         }
         tab = target
+    }
+
+    DisposableEffect(tab) {
+        val consumer = when (tab) {
+            AppTab.HOME -> ControllerConsumer.TRAFFIC
+            AppTab.CONNECTIONS -> ControllerConsumer.CONNECTIONS
+            AppTab.ROUTING -> ControllerConsumer.PROXY_GROUPS
+            AppTab.SETTINGS -> null
+        }
+        if (consumer != null) ControllerPolling.setActive(consumer, true)
+        onDispose {
+            if (consumer != null) ControllerPolling.setActive(consumer, false)
+        }
     }
 
     BackHandler(enabled = tab != AppTab.HOME) {
@@ -291,16 +316,6 @@ private fun BottomBar(
     onSelect: (AppTab) -> Unit,
 ) {
     val activeOutline = AppSemanticColors.sage
-    val motion = rememberInfiniteTransition(label = "bottomNavSelection")
-    val activeBreath = motion.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1_400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "activeTabBreath",
-    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -354,9 +369,7 @@ private fun BottomBar(
                                 if (active) {
                                     Modifier.drawBehind {
                                         drawRoundRect(
-                                            color = activeOutline.copy(
-                                                alpha = 0.08f + activeBreath.value * 0.14f,
-                                            ),
+                                            color = activeOutline.copy(alpha = 0.14f),
                                             cornerRadius = CornerRadius(19.dp.toPx(), 19.dp.toPx()),
                                             style = Stroke(width = 1.dp.toPx()),
                                         )

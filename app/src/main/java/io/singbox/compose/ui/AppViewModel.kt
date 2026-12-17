@@ -8,128 +8,48 @@ import io.singbox.compose.data.AppNetworking
 import io.singbox.compose.data.AppPersistenceCommand
 import io.singbox.compose.data.AppRepository
 import io.singbox.compose.data.AppSettings
-import io.singbox.compose.data.BuiltInRuleUpdater
-import io.singbox.compose.data.ConfigBuildResult
 import io.singbox.compose.data.ConfigBuilder
-import io.singbox.compose.data.CustomRouteRule
 import io.singbox.compose.data.DnsDefaults
 import io.singbox.compose.data.MihomoProfileDraft
 import io.singbox.compose.data.MihomoProfileImporter
 import io.singbox.compose.data.MihomoProfileSummary
-import io.singbox.compose.data.NodeSortOrder
-import io.singbox.compose.data.ProxyProfile
-import io.singbox.compose.data.RoutingSettings
 import io.singbox.compose.data.SerialActor
-import io.singbox.compose.data.SubscriptionDraft
-import io.singbox.compose.data.SubscriptionMerger
 import io.singbox.compose.data.UiSnapshot
 import io.singbox.compose.data.applyPersistence
-import io.singbox.compose.data.identityKey
 import io.singbox.compose.core.MihomoNative
 import io.singbox.compose.core.MihomoAssets
 import io.singbox.compose.data.ConfigRuntimeValues
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = AppRepository(application)
     private val stateLock = Any()
-    private val mutableSnapshot = MutableStateFlow(repository.load())
+    private val mutableSnapshot = MutableStateFlow(UiSnapshot())
     val snapshot = mutableSnapshot.asStateFlow()
+    private val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val persistence = SerialActor<AppPersistenceCommand>(
-        scope = viewModelScope,
+        scope = persistenceScope,
         onError = { error -> Log.e(TAG, "Persist state failed", error) },
         handler = { command -> repository.applyPersistence(command) },
     )
 
-    fun importProfiles(profiles: List<ProxyProfile>, subscription: SubscriptionDraft?) {
-        if (profiles.isEmpty()) return
-        mutate(
-            transform = { current ->
-                if (subscription == null) {
-                    val existing = current.profiles.mapTo(mutableSetOf()) { it.identityKey() }
-                    val additions = profiles
-                        .filter { existing.add(it.identityKey()) }
-                        .map { it.copy(subscriptionId = null) }
-                    val combined = current.profiles + additions
-                    val selected = current.selectedProfileId
-                        ?: additions.firstOrNull()?.id
-                        ?: combined.firstOrNull()?.id
-                    current.copy(
-                        profiles = combined,
-                        selectedProfileId = selected,
-                    )
-                } else {
-                    val merged = SubscriptionMerger.merge(
-                        currentProfiles = current.profiles,
-                        currentSubscriptions = current.subscriptions,
-                        importedProfiles = profiles,
-                        draft = subscription,
-                        selectedProfileId = current.selectedProfileId,
-                    )
-                    current.copy(
-                        profiles = merged.profiles,
-                        selectedProfileId = merged.selectedProfileId,
-                        subscriptionName = merged.subscription.name,
-                        subscriptions = merged.subscriptions,
-                    )
-                }
-            },
-            commands = { _, after ->
-                if (subscription == null) {
-                    listOf(
-                        AppPersistenceCommand.SaveProfilesAndSelected(
-                            profiles = after.profiles,
-                            selectedId = after.selectedProfileId,
-                        ),
-                    )
-                } else {
-                    listOf(
-                        AppPersistenceCommand.SaveSubscriptionImport(
-                            profiles = after.profiles,
-                            selectedId = after.selectedProfileId,
-                            subscriptionName = after.subscriptionName,
-                            subscriptions = after.subscriptions,
-                        ),
-                    )
-                }
-            },
-        )
-    }
-
-    fun selectProfile(id: String) {
-        mutate(
-            transform = { it.copy(selectedProfileId = id) },
-            commands = { _, after ->
-                listOf(AppPersistenceCommand.SaveSelected(after.selectedProfileId))
-            },
-        )
-    }
-
-    fun deleteProfile(id: String) {
-        mutate(
-            transform = { current ->
-                val profiles = current.profiles.filterNot { it.id == id }
-                val selected = current.selectedProfileId
-                    ?.takeIf { selectedId -> profiles.any { it.id == selectedId } }
-                    ?: profiles.firstOrNull()?.id
-                current.copy(profiles = profiles, selectedProfileId = selected)
-            },
-            commands = { _, after ->
-                listOf(
-                    AppPersistenceCommand.SaveProfilesAndSelected(
-                        profiles = after.profiles,
-                        selectedId = after.selectedProfileId,
-                    ),
-                )
-            },
-        )
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val loaded = repository.load()
+            synchronized(stateLock) {
+                mutableSnapshot.value = loaded
+            }
+        }
     }
 
     suspend fun importMihomoProfile(draft: MihomoProfileDraft): MihomoProfileSummary {
@@ -244,18 +164,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             },
             commands = { before, after ->
                 buildList {
-                    add(
-                        AppPersistenceCommand.SaveMihomoProfiles(
-                            profiles = after.mihomoProfiles,
-                            selectedId = after.selectedMihomoProfileId,
-                        ),
-                    )
                     if (before.mihomoProfiles.any { it.id == id }) {
-                        add(AppPersistenceCommand.DeleteMihomoProfileFile(id))
+                        add(
+                            AppPersistenceCommand.DeleteMihomoProfile(
+                                id = id,
+                                profiles = after.mihomoProfiles,
+                                selectedId = after.selectedMihomoProfileId,
+                            ),
+                        )
+                    } else {
+                        add(
+                            AppPersistenceCommand.SaveMihomoProfiles(
+                                profiles = after.mihomoProfiles,
+                                selectedId = after.selectedMihomoProfileId,
+                            ),
+                        )
                     }
                 }
             },
         )
+    }
+
+    fun isActiveMihomoProfile(id: String): Boolean =
+        repository.activeMihomoProfileId() == id
+
+    suspend fun awaitPersistence() {
+        persistence.awaitIdle()
     }
 
     private suspend fun validateImportedMihomo(
@@ -302,22 +236,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 timeout,
             )
         }
-    }
-
-    fun updateLatencies(values: Map<String, Int>) {
-        if (values.isEmpty()) return
-        mutate(
-            transform = { current ->
-                current.copy(
-                    profiles = current.profiles.map { profile ->
-                        values[profile.id]?.let { profile.copy(latencyMs = it) } ?: profile
-                    },
-                )
-            },
-            commands = { _, after ->
-                listOf(AppPersistenceCommand.SaveProfiles(after.profiles))
-            },
-        )
     }
 
     fun updateTheme(themeMode: io.singbox.compose.data.ThemeMode) {
@@ -376,10 +294,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         updateSettings { it.copy(ipv6Enabled = enabled) }
     }
 
-    fun setNodeSortOrder(order: NodeSortOrder) {
-        updateSettings { it.copy(nodeSortOrder = order) }
-    }
-
     fun setAllowLan(enabled: Boolean) {
         updateSettings { it.copy(allowLan = enabled) }
     }
@@ -411,117 +325,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun setRoutingMode(mode: io.singbox.compose.data.RoutingMode) {
-        updateRouting { it.copy(mode = mode) }
-    }
-
-    fun setBlockQuic(enabled: Boolean) = updateRouting { it.copy(blockQuic = enabled) }
-
-    fun setBypassLan(enabled: Boolean) = updateRouting { it.copy(bypassLan = enabled) }
-
-    fun setBlockAds(enabled: Boolean) = updateRouting { it.copy(blockAds = enabled) }
-
-    fun setGooglePlay(enabled: Boolean) = updateRouting { it.copy(googlePlay = enabled) }
-
-    fun setChinaDomains(enabled: Boolean) = updateRouting { it.copy(chinaDomains = enabled) }
-
-    fun setChinaIp(enabled: Boolean) = updateRouting { it.copy(chinaIp = enabled) }
-
-    fun addCustomRule(rule: CustomRouteRule) {
-        mutate(
-            transform = { current ->
-                current.copy(customRules = current.customRules + rule)
-            },
-            commands = { _, after ->
-                listOf(AppPersistenceCommand.SaveCustomRules(after.customRules))
-            },
-        )
-    }
-
-    fun deleteCustomRule(id: String) {
-        mutate(
-            transform = { current ->
-                current.copy(customRules = current.customRules.filterNot { it.id == id })
-            },
-            commands = { before, after ->
-                buildList {
-                    add(AppPersistenceCommand.SaveCustomRules(after.customRules))
-                    before.customRules.firstOrNull { it.id == id }
-                        ?.localPath
-                        ?.takeIf(String::isNotBlank)
-                        ?.let { add(AppPersistenceCommand.DeleteRuleFile(it)) }
-                }
-            },
-        )
-    }
-
-    fun setCustomRuleEnabled(id: String, enabled: Boolean) {
-        mutate(
-            transform = { current ->
-                current.copy(
-                    customRules = current.customRules.map {
-                        if (it.id == id) it.copy(enabled = enabled) else it
-                    },
-                )
-            },
-            commands = { _, after ->
-                listOf(AppPersistenceCommand.SaveCustomRules(after.customRules))
-            },
-        )
-    }
-
-    fun replaceCustomRules(updatedRules: List<CustomRouteRule>) {
-        if (updatedRules.isEmpty()) return
-        mutate(
-            transform = { current ->
-                val replacements = updatedRules.associateBy { it.id }
-                current.copy(
-                    customRules = current.customRules.map {
-                        replacements[it.id] ?: it
-                    },
-                )
-            },
-            commands = { _, after ->
-                listOf(AppPersistenceCommand.SaveCustomRules(after.customRules))
-            },
-        )
-    }
-
-    suspend fun refreshDueBuiltInRules(): Int {
-        val updated = BuiltInRuleUpdater.updateDue(
-            context = getApplication<Application>(),
-            rules = mutableSnapshot.value.customRules,
-        )
-        if (updated.isEmpty()) return 0
-        replaceCustomRules(updated)
-        return updated.size
-    }
-
-    suspend fun buildConfig(): ConfigBuildResult? = withContext(Dispatchers.IO) {
-        val snapshot = mutableSnapshot.value
-        val imported = snapshot.selectedMihomoProfile ?: return@withContext null
-        val yaml = repository.loadMihomoProfile(imported.id) ?: return@withContext null
-        ConfigBuildResult(
-            config = yaml,
-            nodeName = imported.name,
-            externalMihomo = true,
-        )
-    }
-
     private fun updateSettings(transform: (AppSettings) -> AppSettings) {
         mutate(
             transform = { current -> current.copy(settings = transform(current.settings)) },
             commands = { _, after ->
                 listOf(AppPersistenceCommand.SaveSettings(after.settings))
-            },
-        )
-    }
-
-    private fun updateRouting(transform: (RoutingSettings) -> RoutingSettings) {
-        mutate(
-            transform = { current -> current.copy(routing = transform(current.routing)) },
-            commands = { _, after ->
-                listOf(AppPersistenceCommand.SaveRouting(after.routing))
             },
         )
     }
@@ -533,6 +341,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         synchronized(stateLock) {
             val before = mutableSnapshot.value
+            if (!before.initialized) return
             val after = transform(before)
             if (after == before) return
             mutableSnapshot.value = after

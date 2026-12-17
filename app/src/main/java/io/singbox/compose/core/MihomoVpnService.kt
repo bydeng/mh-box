@@ -85,6 +85,7 @@ class MihomoVpnService : VpnService() {
     private var pollJob: Job? = null
     private var latencyJob: Job? = null
     private var proxyGroupTestJob: Job? = null
+    private var lifecycleJob: Job? = null
     private var lastUploadTotal = -1L
     private var lastDownloadTotal = -1L
     private val previousConnections = linkedMapOf<String, ConnectionInfo>()
@@ -174,8 +175,17 @@ class MihomoVpnService : VpnService() {
         desiredRunning.set(false)
         lifecycleRequest.incrementAndGet()
         scope.cancel()
-        runBlocking {
-            lifecycleMutex.withLock { shutdownCore() }
+        // Never block the main thread behind a native start/parse that may be
+        // waiting on a profile-controlled network resource. The cancelled
+        // lifecycle coroutine releases this mutex first; the background
+        // cleanup then performs the final native/TUN shutdown.
+        Thread({
+            runBlocking {
+                lifecycleMutex.withLock { shutdownCore() }
+            }
+        }, "mihomo-service-shutdown").apply {
+            isDaemon = true
+            start()
         }
         val status = ConnectionStateBus.state.value.status
         if (status == VpnStatus.CONNECTING || status == VpnStatus.CONNECTED) {
@@ -204,7 +214,8 @@ class MihomoVpnService : VpnService() {
         ConnectionStateBus.setConnecting(nodeName)
         startInForeground()
         val request = lifecycleRequest.incrementAndGet()
-        scope.launch {
+        lifecycleJob?.cancel()
+        lifecycleJob = scope.launch {
             lifecycleMutex.withLock {
                 if (!isCurrentRequest(request)) return@withLock
                 shutdownCore()
@@ -415,23 +426,62 @@ class MihomoVpnService : VpnService() {
         pollJob?.cancel()
         pollJob = scope.launch {
             var consecutiveFailures = 0
+            var nextConnectionPoll = 0L
+            var nextProxyPoll = 0L
             while (isActive && coreStarted && !stopping.get()) {
-                runCatching { pollController() }
-                    .onSuccess { consecutiveFailures = 0 }
-                    .onFailure {
-                        consecutiveFailures++
-                        Log.w(TAG, "mihomo controller poll failed: ${it.message}")
-                    }
-                if (consecutiveFailures >= 5) {
-                    failAndStop("mihomo 控制器连续无响应，VPN 已停止")
-                    break
+                val consumers = if (AppForegroundState.isForeground) {
+                    ControllerPolling.state.value
+                } else {
+                    emptySet()
                 }
-                delay(if (AppForegroundState.isForeground) 1_000L else 5_000L)
+                if (consumers.isEmpty()) {
+                    delay(500)
+                    continue
+                }
+                val now = System.currentTimeMillis()
+                var failed = false
+                val needsConnections =
+                    ControllerConsumer.CONNECTIONS in consumers ||
+                        ControllerConsumer.TRAFFIC in consumers
+                if (needsConnections && now >= nextConnectionPoll) {
+                    runCatching {
+                        pollConnections(
+                            trackConnections = ControllerConsumer.CONNECTIONS in consumers,
+                        )
+                    }.onSuccess {
+                        nextConnectionPoll = now + if (ControllerConsumer.CONNECTIONS in consumers) {
+                            CONNECTION_POLL_INTERVAL_MS
+                        } else {
+                            TRAFFIC_POLL_INTERVAL_MS
+                        }
+                    }.onFailure {
+                        failed = true
+                        Log.w(TAG, "mihomo connections poll failed: ${it.message}")
+                    }
+                }
+                if (ControllerConsumer.PROXY_GROUPS in consumers && now >= nextProxyPoll) {
+                    runCatching { refreshProxyGroups() }
+                        .onSuccess { nextProxyPoll = now + PROXY_GROUP_POLL_INTERVAL_MS }
+                        .onFailure {
+                            failed = true
+                            Log.w(TAG, "mihomo proxy group poll failed: ${it.message}")
+                        }
+                }
+                if (failed) {
+                    consecutiveFailures++
+                    val backoff = (1L shl (consecutiveFailures - 1).coerceAtMost(5))
+                        .times(1_000L)
+                        .coerceAtMost(MAX_POLL_BACKOFF_MS)
+                    delay(backoff)
+                } else {
+                    consecutiveFailures = 0
+                    delay(POLL_LOOP_DELAY_MS)
+                }
             }
         }
     }
 
-    private fun pollController() {
+    private fun pollConnections(trackConnections: Boolean) {
         val body = controllerRequest("GET", "/connections")
         val root = JSONObject(body)
         val upload = root.optLong("uploadTotal", 0).coerceAtLeast(0)
@@ -446,6 +496,7 @@ class MihomoVpnService : VpnService() {
         }
         lastUploadTotal = upload
         lastDownloadTotal = download
+        if (!trackConnections) return
 
         val current = linkedMapOf<String, ConnectionInfo>()
         val connections = root.optJSONArray("connections") ?: JSONArray()
@@ -464,8 +515,6 @@ class MihomoVpnService : VpnService() {
         previousConnections.clear()
         previousConnections.putAll(current)
         ConnectionsBus.update(connectionEvents.snapshot())
-        runCatching { refreshProxyGroups() }
-            .onFailure { Log.w(TAG, "proxy group refresh failed: ${it.message}") }
     }
 
     private fun refreshProxyGroupsWithFeedback() {
@@ -736,6 +785,7 @@ class MihomoVpnService : VpnService() {
     private fun requestStop(message: String) {
         if (stopping.getAndSet(true)) return
         desiredRunning.set(false)
+        lifecycleJob?.cancel()
         repository.clearActiveService()
         val request = lifecycleRequest.incrementAndGet()
         ConnectionStateBus.setDisconnected(message)
@@ -871,9 +921,15 @@ class MihomoVpnService : VpnService() {
         const val MAX_DELAY_STAGGER_MS = 200L
         const val MIN_DELAY_DISPLAY_MS = 500L
         const val CONTROLLER_DELAY_READ_TIMEOUT_MS = 12_000
-        const val ACTIVE_PROFILE_PREFIX = "@mihomo-profile:"
+        const val POLL_LOOP_DELAY_MS = 250L
+        const val CONNECTION_POLL_INTERVAL_MS = 1_500L
+        const val TRAFFIC_POLL_INTERVAL_MS = 3_000L
+        const val PROXY_GROUP_POLL_INTERVAL_MS = 5_000L
+        const val MAX_POLL_BACKOFF_MS = 30_000L
     }
 }
+
+internal const val ACTIVE_PROFILE_PREFIX = "@mihomo-profile:"
 
 internal fun proxyDelayPath(
     proxy: String,

@@ -35,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -146,6 +147,7 @@ fun RoundIconButton(
 ) {
     Surface(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(42.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
@@ -411,6 +413,7 @@ fun HeaderIconButton(
     }
     Surface(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(34.dp)
             .clip(CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
@@ -503,6 +506,7 @@ fun SoftIconButton(
 ) {
     Surface(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(34.dp)
             .clip(RoundedCornerShape(AppDimens.ChipCorner))
             .clickable(enabled = enabled, onClick = onClick),

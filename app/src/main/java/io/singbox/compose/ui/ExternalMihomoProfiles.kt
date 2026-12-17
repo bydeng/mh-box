@@ -105,7 +105,7 @@ fun ExternalMihomoProfilesCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            profile.url,
+                            redactUrlForDisplay(profile.url),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -233,7 +233,7 @@ fun ExternalMihomoProfilesList(
                         }
                     }
                     Text(
-                        profile.url,
+                        redactUrlForDisplay(profile.url),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -284,6 +284,13 @@ fun ExternalMihomoProfilesList(
             },
         )
     }
+}
+
+internal fun redactUrlForDisplay(raw: String): String {
+    val uri = runCatching { java.net.URI(raw.trim()) }.getOrNull()
+    val host = uri?.host?.takeIf(String::isNotBlank) ?: return "已隐藏配置地址"
+    val port = uri.port.takeIf { it > 0 }?.let { ":$it" }.orEmpty()
+    return "https://$host$port/••••"
 }
 
 @Composable

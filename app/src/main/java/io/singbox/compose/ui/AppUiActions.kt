@@ -1,15 +1,10 @@
 package io.singbox.compose.ui
 
 import io.singbox.compose.data.AppProxyMode
-import io.singbox.compose.data.CustomRouteRule
 import io.singbox.compose.data.DnsOverrideSettings
-import io.singbox.compose.data.NodeSortOrder
 import io.singbox.compose.data.MihomoProfileDraft
 import io.singbox.compose.data.MihomoProfileSummary
-import io.singbox.compose.data.ProxyProfile
-import io.singbox.compose.data.RoutingMode
 import io.singbox.compose.data.RuntimeMode
-import io.singbox.compose.data.SubscriptionDraft
 import io.singbox.compose.data.ThemeMode
 import io.singbox.compose.data.TunImplementation
 
@@ -20,22 +15,10 @@ import io.singbox.compose.data.TunImplementation
  */
 data class AppUiActions(
     val onStartConnection: () -> Unit,
-    val onSelectProfile: (String) -> Unit,
-    val onDeleteProfile: (String) -> Unit,
-    val onLatencies: (Map<String, Int>) -> Unit,
-    val onNodeSort: (NodeSortOrder) -> Unit,
-    val onImport: (List<ProxyProfile>, SubscriptionDraft?) -> Unit,
     val onImportMihomoProfile: suspend (MihomoProfileDraft) -> MihomoProfileSummary,
     val onUpdateMihomoProfile: suspend (String) -> MihomoProfileSummary,
     val onSelectMihomoProfile: (String) -> Unit,
     val onDeleteMihomoProfile: (String) -> Unit,
-    val onRoutingMode: (RoutingMode) -> Unit,
-    val onRequestLatencyTest: () -> Unit,
-    val onUpdateSubscription: (String) -> Unit,
-    val onAddCustomRule: (CustomRouteRule) -> Unit,
-    val onUpdateCustomRules: (List<CustomRouteRule>) -> Unit,
-    val onDeleteCustomRule: (String) -> Unit,
-    val onToggleCustomRule: (String, Boolean) -> Unit,
     val onAppProxy: (AppProxyMode, Set<String>) -> Unit,
     val onConfirmAppListAccess: () -> Unit,
     val onBlockedWifi: (Set<String>) -> Unit,
@@ -50,11 +33,5 @@ data class AppUiActions(
     val onClearCache: () -> Unit,
     val onCloseAllConnections: () -> Unit,
     val onTheme: (ThemeMode) -> Unit,
-    val onBypassLan: (Boolean) -> Unit,
-    val onBlockQuic: (Boolean) -> Unit,
-    val onBlockAds: (Boolean) -> Unit,
-    val onGooglePlay: (Boolean) -> Unit,
-    val onChinaDomains: (Boolean) -> Unit,
-    val onChinaIp: (Boolean) -> Unit,
     val onRestartConnection: () -> Unit,
 )

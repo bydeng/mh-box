@@ -7,15 +7,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
-import android.net.VpnService
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
-import io.singbox.compose.MainActivity
 import io.singbox.compose.R
-import io.singbox.compose.data.AppRepository
-import io.singbox.compose.data.RuntimeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,7 +21,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
 class QuickToggleTileService : TileService() {
@@ -89,37 +84,7 @@ class QuickToggleTileService : TileService() {
             else -> if (starting.compareAndSet(false, true)) {
                 scope.launch {
                     try {
-                        val outcome = withContext(Dispatchers.IO) {
-                            runCatching {
-                                val snapshot = AppRepository(this@QuickToggleTileService).load()
-                                val profile = snapshot.selectedMihomoProfile
-                                    ?: return@runCatching null
-                                val repository = AppRepository(this@QuickToggleTileService)
-                                val yaml = repository.loadMihomoProfile(profile.id)
-                                    ?: error("已保存的 mihomo 配置不存在")
-                                PreparedStart(
-                                    config = yaml,
-                                    nodeName = profile.name,
-                                    runtimeMode = snapshot.settings.runtimeMode,
-                                    externalMihomo = true,
-                                )
-                            }
-                        }
-                        val failure = outcome.exceptionOrNull()
-                        val prepared = outcome.getOrNull()
-                        when {
-                            failure != null -> {
-                                val message = failure.message ?: "连接配置无效"
-                                ConnectionStateBus.setError(message)
-                                Toast.makeText(
-                                    this@QuickToggleTileService,
-                                    "无法连接：$message",
-                                    Toast.LENGTH_LONG,
-                                ).show()
-                            }
-                            prepared == null -> openApp()
-                            else -> startPreparedProfile(prepared)
-                        }
+                        launchInApp()
                     } finally {
                         starting.set(false)
                     }
@@ -129,42 +94,8 @@ class QuickToggleTileService : TileService() {
     }
 
     @SuppressLint("StartActivityAndCollapseDeprecated")
-    private fun startPreparedProfile(prepared: PreparedStart) {
-        if (prepared.runtimeMode == RuntimeMode.PROXY ||
-            VpnService.prepare(this) == null
-        ) {
-            ServiceController.start(
-                this,
-                prepared.config,
-                prepared.nodeName,
-                prepared.externalMihomo,
-            )
-        } else {
-            val intent = Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                .putExtra(
-                    ServiceController.EXTRA_INTERNAL_START_TOKEN,
-                    AppRepository(this).issueInternalStartToken(),
-                )
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startActivityAndCollapse(
-                    PendingIntent.getActivity(
-                        this,
-                        31,
-                        intent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                    ),
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                startActivityAndCollapse(intent)
-            }
-        }
-    }
-
-    @SuppressLint("StartActivityAndCollapseDeprecated")
-    private fun openApp() {
-        val intent = ServiceController.openAppIntent(this)
+    private fun launchInApp() {
+        val intent = TunnelStartCoordinator(this).externalStartIntent()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startActivityAndCollapse(
                 PendingIntent.getActivity(
@@ -215,11 +146,4 @@ class QuickToggleTileService : TileService() {
         tile.icon = Icon.createWithResource(this, R.drawable.ic_quick_tile_sbc)
         tile.updateTile()
     }
-
-    private data class PreparedStart(
-        val config: String,
-        val nodeName: String,
-        val runtimeMode: RuntimeMode,
-        val externalMihomo: Boolean,
-    )
 }

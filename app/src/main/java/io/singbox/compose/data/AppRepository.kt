@@ -3,6 +3,7 @@ package io.singbox.compose.data
 import android.annotation.SuppressLint
 import android.content.Context
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -15,14 +16,12 @@ class AppRepository(private val context: Context) {
         context.getSharedPreferences("singbox_compose", Context.MODE_PRIVATE)
 
     fun load(): UiSnapshot {
-        val profiles = runCatching {
-            val array = JSONArray(preferences.getString(KEY_PROFILES, "[]"))
-            buildList {
-                for (index in 0 until array.length()) {
-                    add(ProxyProfile.fromJson(array.getJSONObject(index)))
-                }
-            }
-        }.getOrDefault(emptyList())
+        val recoveryIssues = mutableListOf<String>()
+        val profilesLoaded = readJsonArray(KEY_PROFILES, ProxyProfile::fromJson)
+        val profiles = profilesLoaded.items
+        if (profilesLoaded.invalidCount > 0) {
+            recoveryIssues += "已保留可用节点，跳过 ${profilesLoaded.invalidCount} 条损坏节点记录"
+        }
 
         var storedDirectDns = preferences.getString(KEY_DIRECT_DNS, null)
         var storedRemoteDns = preferences.getString(KEY_REMOTE_DNS, null)
@@ -44,7 +43,7 @@ class AppRepository(private val context: Context) {
                 .putString(KEY_DIRECT_DNS, storedDirectDns ?: DnsDefaults.DIRECT_DNS)
                 .putString(KEY_REMOTE_DNS, storedRemoteDns ?: DnsDefaults.REMOTE_DNS)
                 .putInt(KEY_DNS_POLICY_VERSION, DnsDefaults.POLICY_VERSION)
-                .apply()
+                .commit()
         }
         var appProxyMode = enumValue(
             preferences.getString(KEY_APP_PROXY_MODE, AppProxyMode.INCLUDE.name),
@@ -64,7 +63,7 @@ class AppRepository(private val context: Context) {
                 .putString(KEY_APP_PROXY_MODE, appProxyMode.name)
                 .putString(KEY_APP_PACKAGES, JSONArray(appPackages.toList()).toString())
                 .putInt(KEY_APP_PROXY_POLICY_VERSION, ProxyAppDefaults.POLICY_VERSION)
-                .apply()
+                .commit()
         }
         val settings = AppSettings(
             themeMode = enumValue(
@@ -118,45 +117,38 @@ class AppRepository(private val context: Context) {
             chinaDomains = preferences.getBoolean(KEY_CHINA_DOMAINS, true),
             chinaIp = preferences.getBoolean(KEY_CHINA_IP, true),
         )
-        val storedCustomRules = runCatching {
-            val array = JSONArray(preferences.getString(KEY_CUSTOM_RULES, "[]"))
-            buildList {
-                for (index in 0 until array.length()) {
-                    add(CustomRouteRule.fromJson(array.getJSONObject(index)))
-                }
-            }
-        }.getOrDefault(emptyList())
-        val customRules = reconcileBuiltInRules(storedCustomRules)
-        val subscriptions = runCatching {
-            val array = JSONArray(preferences.getString(KEY_SUBSCRIPTIONS, "[]"))
-            buildList {
-                for (index in 0 until array.length()) {
-                    add(SubscriptionGroup.fromJson(array.getJSONObject(index)))
-                }
-            }
-        }.getOrDefault(emptyList())
-        val mihomoProfiles = runCatching {
-            val array = JSONArray(preferences.getString(KEY_MIHOMO_PROFILES, "[]"))
-            buildList {
-                for (index in 0 until array.length()) {
-                    val summary = MihomoProfileSummary.fromJson(array.getJSONObject(index))
-                    if (mihomoProfileFile(summary.id).isFile) add(summary)
-                }
-            }
-        }.getOrDefault(emptyList())
+        val customRulesLoaded = readJsonArray(KEY_CUSTOM_RULES, CustomRouteRule::fromJson)
+        val storedCustomRules = customRulesLoaded.items
+        if (customRulesLoaded.invalidCount > 0) {
+            recoveryIssues += "已保留可用规则，跳过 ${customRulesLoaded.invalidCount} 条损坏规则记录"
+        }
+        val customRules = if (customRulesLoaded.invalidCount == 0) {
+            reconcileBuiltInRules(storedCustomRules)
+        } else {
+            recoveryIssues += "规则迁移因损坏记录已延后，原始数据未覆盖"
+            storedCustomRules
+        }
+        val subscriptionsLoaded = readJsonArray(KEY_SUBSCRIPTIONS, SubscriptionGroup::fromJson)
+        val subscriptions = subscriptionsLoaded.items
+        if (subscriptionsLoaded.invalidCount > 0) {
+            recoveryIssues += "已保留可用订阅，跳过 ${subscriptionsLoaded.invalidCount} 条损坏订阅记录"
+        }
+        val mihomoLoaded = loadMihomoProfileSet()
+        val mihomoProfiles = mihomoLoaded.profiles
+        recoveryIssues += mihomoLoaded.issues
         val savedMihomoSelection = preferences.getString(KEY_SELECTED_MIHOMO_PROFILE, null)
         val mihomoSelection = savedMihomoSelection
             ?.takeIf { id -> mihomoProfiles.any { it.id == id } }
             ?: mihomoProfiles.firstOrNull()?.id
         if (savedMihomoSelection != mihomoSelection) {
-            preferences.edit().putString(KEY_SELECTED_MIHOMO_PROFILE, mihomoSelection).apply()
+            preferences.edit().putString(KEY_SELECTED_MIHOMO_PROFILE, mihomoSelection).commit()
         }
         val savedSelection = preferences.getString(KEY_SELECTED_PROFILE, null)
         val selection = savedSelection?.takeIf { id -> profiles.any { it.id == id } }
             ?: profiles.firstOrNull()?.id
 
         if (savedSelection != selection) {
-            preferences.edit().putString(KEY_SELECTED_PROFILE, selection).apply()
+            preferences.edit().putString(KEY_SELECTED_PROFILE, selection).commit()
         }
         val subscriptionName = preferences.getString(KEY_SUBSCRIPTION_NAME, null)
             ?.trim()
@@ -164,6 +156,7 @@ class AppRepository(private val context: Context) {
             .ifBlank { subscriptions.maxByOrNull { it.updatedAt }?.name.orEmpty() }
             .ifBlank { if (profiles.isNotEmpty()) "当前订阅" else "" }
         return UiSnapshot(
+            initialized = true,
             profiles = profiles,
             selectedProfileId = selection,
             settings = settings,
@@ -173,66 +166,86 @@ class AppRepository(private val context: Context) {
             subscriptions = subscriptions,
             mihomoProfiles = mihomoProfiles,
             selectedMihomoProfileId = mihomoSelection,
+            dataRecoveryMessage = recoveryIssues.distinct().joinToString("；").takeIf(String::isNotBlank),
         )
     }
 
     fun saveProfiles(profiles: List<ProxyProfile>) {
         val array = JSONArray()
         profiles.forEach { array.put(it.toJson()) }
-        preferences.edit().putString(KEY_PROFILES, array.toString()).apply()
+        preferences.edit().putString(KEY_PROFILES, array.toString()).commit()
     }
 
     fun saveSelected(id: String?) {
-        preferences.edit().putString(KEY_SELECTED_PROFILE, id).apply()
+        preferences.edit().putString(KEY_SELECTED_PROFILE, id).commit()
     }
 
     fun saveSubscriptionName(name: String) {
-        preferences.edit().putString(KEY_SUBSCRIPTION_NAME, name).apply()
+        preferences.edit().putString(KEY_SUBSCRIPTION_NAME, name).commit()
     }
 
     fun saveSubscriptions(subscriptions: List<SubscriptionGroup>) {
         val array = JSONArray()
         subscriptions.forEach { array.put(it.toJson()) }
-        preferences.edit().putString(KEY_SUBSCRIPTIONS, array.toString()).apply()
+        preferences.edit().putString(KEY_SUBSCRIPTIONS, array.toString()).commit()
     }
 
     fun saveMihomoProfile(
         summary: MihomoProfileSummary,
         yaml: String,
     ) {
-        val folder = File(context.filesDir, "mihomo-profiles").apply { mkdirs() }
-        val safeId = summary.id.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-        val target = File(folder, "$safeId.yaml")
-        val temporary = File(folder, "$safeId.yaml.part")
-        temporary.writeText(yaml, Charsets.UTF_8)
-        try {
-            Files.move(
-                temporary.toPath(),
-                target.toPath(),
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING,
-            )
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(
-                temporary.toPath(),
-                target.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-            )
-        } finally {
-            if (temporary.exists()) temporary.delete()
-        }
+        require(validProfileId(summary.id)) { "配置 ID 格式无效" }
+        val target = mihomoProfileFile(summary)
+        writeTextDurably(target, yaml)
+        writeTextDurably(mihomoProfileSidecar(target), summary.toJson().toString())
     }
 
-    fun loadMihomoProfile(id: String): String? = runCatching {
-        mihomoProfileFile(id).readText(Charsets.UTF_8).takeIf(String::isNotBlank)
+    fun loadMihomoProfile(id: String): String? {
+        val summary = loadMihomoProfileSet().profiles.firstOrNull { it.id == id }
+            ?: return null
+        return loadMihomoProfile(summary)
+    }
+
+    fun loadMihomoProfile(summary: MihomoProfileSummary): String? = runCatching {
+        val target = versionedMihomoProfileFile(summary)
+            ?.takeIf(File::isFile)
+            ?: legacyMihomoProfileFile(summary.id).takeIf(File::isFile)
+            ?: return@runCatching null
+        target.readText(Charsets.UTF_8).takeIf(String::isNotBlank)
     }.getOrNull()
 
+    fun deleteMihomoProfileAtomically(
+        id: String,
+        profiles: List<MihomoProfileSummary>,
+        selectedId: String?,
+    ) {
+        if (validProfileId(id)) {
+            mihomoProfilesFolder()
+                .listFiles()
+                .orEmpty()
+                .filter {
+                    it.name.startsWith("${safeProfileId(id)}-") &&
+                        it.name.endsWith(".meta.json")
+                }
+                .forEach(File::delete)
+        }
+        commitMihomoProfiles(profiles, selectedId)
+        deleteMihomoProfileFiles(id)
+    }
+
     fun deleteMihomoProfileFile(id: String) {
-        val safe = id.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-        File(context.filesDir, "mihomo-profiles/$safe.yaml").delete()
+        deleteMihomoProfileFiles(id)
     }
 
     fun saveMihomoProfiles(
+        profiles: List<MihomoProfileSummary>,
+        selectedId: String?,
+    ) {
+        commitMihomoProfiles(profiles, selectedId)
+        pruneMihomoProfileFiles(profiles)
+    }
+
+    private fun commitMihomoProfiles(
         profiles: List<MihomoProfileSummary>,
         selectedId: String?,
     ) {
@@ -241,7 +254,7 @@ class AppRepository(private val context: Context) {
         preferences.edit()
             .putString(KEY_MIHOMO_PROFILES, array.toString())
             .putString(KEY_SELECTED_MIHOMO_PROFILE, selectedId)
-            .apply()
+            .commit()
     }
 
     fun saveSettings(settings: AppSettings) {
@@ -262,7 +275,7 @@ class AppRepository(private val context: Context) {
             .putString(KEY_TUN_IMPLEMENTATION, settings.tunImplementation.name)
             .putBoolean(KEY_IPV6_ENABLED, settings.ipv6Enabled)
             .putString(KEY_NODE_SORT_ORDER, settings.nodeSortOrder.name)
-            .apply()
+            .commit()
     }
 
     fun saveRouting(routing: RoutingSettings) {
@@ -274,13 +287,13 @@ class AppRepository(private val context: Context) {
             .putBoolean(KEY_GOOGLE_PLAY, routing.googlePlay)
             .putBoolean(KEY_CHINA_DOMAINS, routing.chinaDomains)
             .putBoolean(KEY_CHINA_IP, routing.chinaIp)
-            .apply()
+            .commit()
     }
 
     fun saveCustomRules(rules: List<CustomRouteRule>) {
         val array = JSONArray()
         rules.forEach { array.put(it.toJson()) }
-        preferences.edit().putString(KEY_CUSTOM_RULES, array.toString()).apply()
+        preferences.edit().putString(KEY_CUSTOM_RULES, array.toString()).commit()
     }
 
     fun loadBlockedWifiSsids(): Set<String> = readStringSet(KEY_BLOCKED_WIFI)
@@ -311,7 +324,7 @@ class AppRepository(private val context: Context) {
             .putString(KEY_ACTIVE_SERVICE_CONFIG, config)
             .putString(KEY_ACTIVE_SERVICE_NODE, nodeName)
             .putBoolean(KEY_ACTIVE_SERVICE_EXTERNAL, externalMihomo)
-            .apply()
+            .commit()
     }
 
     fun loadActiveService(): ActiveServiceRecord? {
@@ -326,12 +339,21 @@ class AppRepository(private val context: Context) {
         )
     }
 
+    fun activeMihomoProfileId(): String? {
+        val active = loadActiveService() ?: return null
+        if (!active.externalMihomo) return null
+        return active.config
+            .takeIf { it.startsWith("@mihomo-profile:") }
+            ?.removePrefix("@mihomo-profile:")
+            ?.takeIf { it.isNotBlank() }
+    }
+
     fun clearActiveService() {
         preferences.edit()
             .remove(KEY_ACTIVE_SERVICE_CONFIG)
             .remove(KEY_ACTIVE_SERVICE_NODE)
             .remove(KEY_ACTIVE_SERVICE_EXTERNAL)
-            .apply()
+            .commit()
     }
 
     private fun reconcileBuiltInRules(
@@ -345,9 +367,7 @@ class AppRepository(private val context: Context) {
         val folder = File(context.filesDir, "rules/custom").apply { mkdirs() }
         val localPaths = BuiltInRuleCatalog.definitions.associate { definition ->
             val target = File(folder, "${definition.id}.mrs")
-            context.assets.open("rules/mrs/${definition.assetName}").use { input ->
-                target.outputStream().use(input::copyTo)
-            }
+            writeAssetDurably("rules/mrs/${definition.assetName}", target)
             definition.id to target.absolutePath
         }
         val migrated = BuiltInRuleCatalog.migrate(stored, localPaths)
@@ -357,7 +377,7 @@ class AppRepository(private val context: Context) {
             .putString(KEY_CUSTOM_RULES, array.toString())
             .putInt(KEY_BUILTIN_RULES_VERSION, BuiltInRuleCatalog.VERSION)
             .remove(KEY_BUILTIN_RULES_INITIALIZED)
-            .apply()
+            .commit()
         return migrated
     }
 
@@ -373,9 +393,214 @@ class AppRepository(private val context: Context) {
         }
     }.getOrDefault(emptySet())
 
-    private fun mihomoProfileFile(id: String): File {
-        val safe = id.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-        return File(context.filesDir, "mihomo-profiles/$safe.yaml")
+    private data class MihomoProfileLoad(
+        val profiles: List<MihomoProfileSummary>,
+        val issues: List<String>,
+    )
+
+    private fun <T> readJsonArray(
+        key: String,
+        parse: (JSONObject) -> T,
+    ): DecodedJsonArray<T> {
+        val raw = preferences.getString(key, "[]") ?: "[]"
+        return ResilientJsonArray.decode(raw, parse)
+    }
+
+    private fun loadMihomoProfileSet(): MihomoProfileLoad {
+        val issues = mutableListOf<String>()
+        val indexed = readJsonArray(KEY_MIHOMO_PROFILES, MihomoProfileSummary::fromJson)
+        if (indexed.invalidCount > 0) {
+            issues += "已从独立配置文件恢复，跳过 ${indexed.invalidCount} 条损坏配置索引"
+        }
+        val byId = linkedMapOf<String, MihomoProfileSummary>()
+        indexed.items.forEach { summary ->
+            if (!validProfileId(summary.id)) {
+                issues += "发现 ID 非法的配置索引，已保留原数据并跳过"
+                return@forEach
+            }
+            if (byId.putIfAbsent(summary.id, summary) != null) {
+                issues += "发现重复配置索引 ${summary.id.take(12)}，已保留第一条"
+            }
+        }
+
+        val unavailable = byId.values.filter { summary ->
+            versionedMihomoProfileFile(summary)?.isFile != true &&
+                !legacyMihomoProfileFile(summary.id).isFile
+        }
+        unavailable.forEach { byId.remove(it.id) }
+        if (unavailable.isNotEmpty()) {
+            issues += "${unavailable.size} 条配置正文缺失，原索引已保留"
+        }
+
+        val folder = mihomoProfilesFolder()
+        var recovered = 0
+        val sidecarFiles = folder.listFiles().orEmpty()
+            .filter { it.isFile && it.name.endsWith(".meta.json") }
+        val damagedSidecars = sidecarFiles.count { sidecar ->
+            runCatching {
+                MihomoProfileSummary.fromJson(JSONObject(sidecar.readText(Charsets.UTF_8)))
+            }.isFailure
+        }
+        if (damagedSidecars > 0) {
+            issues += "发现 $damagedSidecars 个损坏的配置恢复元数据，原文件已保留"
+        }
+        sidecarFiles
+            .mapNotNull { sidecar ->
+                runCatching {
+                    MihomoProfileSummary.fromJson(JSONObject(sidecar.readText(Charsets.UTF_8)))
+                }.getOrNull()?.let { summary -> summary to sidecar }
+            }
+            .sortedByDescending { (summary, _) ->
+                maxOf(summary.updatedAt, summary.addedAt)
+            }
+            .forEach { (summary, sidecar) ->
+                if (!validProfileId(summary.id)) {
+                    issues += "发现损坏的配置恢复元数据 ${sidecar.name}"
+                    return@forEach
+                }
+                if (summary.id in byId) return@forEach
+                if (versionedMihomoProfileFile(summary)?.isFile == true) {
+                    byId[summary.id] = summary
+                    recovered++
+                } else {
+                    issues += "配置 ${summary.id.take(12)} 的恢复元数据缺少正文"
+                }
+            }
+        if (recovered > 0) {
+            issues += "已从 sidecar 恢复 $recovered 条“正文已写、索引未写”的配置"
+        }
+        val unindexedYaml = folder.listFiles().orEmpty().count { file ->
+            file.isFile && file.name.endsWith(".yaml") &&
+                !file.name.endsWith(".part") &&
+                byId.values.none { summary ->
+                    file == versionedMihomoProfileFile(summary) ||
+                        file == legacyMihomoProfileFile(summary.id)
+                }
+        }
+        if (unindexedYaml > 0) {
+            issues += "发现 $unindexedYaml 个无索引 YAML 文件，已原样保留未删除"
+        }
+        return MihomoProfileLoad(
+            profiles = byId.values.toList(),
+            issues = issues,
+        )
+    }
+
+    private fun mihomoProfilesFolder(): File =
+        File(context.filesDir, "mihomo-profiles").apply { mkdirs() }
+
+    private fun safeProfileId(id: String): String =
+        MihomoProfileStorage.safeId(id)
+
+    private fun validProfileId(id: String): Boolean =
+        MihomoProfileStorage.isValidId(id)
+
+    private fun mihomoProfileFile(summary: MihomoProfileSummary): File {
+        return File(
+            mihomoProfilesFolder(),
+            MihomoProfileStorage.versionedFileName(summary),
+        )
+    }
+
+    private fun versionedMihomoProfileFile(summary: MihomoProfileSummary): File? =
+        runCatching { mihomoProfileFile(summary) }.getOrNull()
+
+    private fun legacyMihomoProfileFile(id: String): File {
+        return File(mihomoProfilesFolder(), MihomoProfileStorage.legacyFileName(id))
+    }
+
+    private fun mihomoProfileSidecar(yaml: File): File =
+        File(yaml.parentFile, MihomoProfileStorage.sidecarName(yaml.name))
+
+    private fun deleteMihomoProfileFiles(id: String) {
+        if (!validProfileId(id)) return
+        val safe = safeProfileId(id)
+        mihomoProfilesFolder().listFiles().orEmpty()
+            .filter { file ->
+                file.name == "$safe.yaml" ||
+                    file.name.startsWith("$safe-") &&
+                    (file.name.endsWith(".yaml") || file.name.endsWith(".meta.json"))
+            }
+            .forEach { runCatching { it.delete() } }
+    }
+
+    private fun pruneMihomoProfileFiles(profiles: List<MihomoProfileSummary>) {
+        val keep = profiles.mapNotNull { summary ->
+            runCatching { mihomoProfileFile(summary).name }.getOrNull()
+        }.toSet()
+        val referencedIds = profiles.mapTo(mutableSetOf()) { safeProfileId(it.id) }
+        mihomoProfilesFolder().listFiles().orEmpty()
+            .filter { file ->
+                file.isFile &&
+                    file.name.endsWith(".yaml") &&
+                    file.name.contains('-') &&
+                    referencedIds.any { file.name.startsWith("$it-") } &&
+                    file.name !in keep
+            }
+            .forEach { old ->
+                runCatching { old.delete() }
+                runCatching { mihomoProfileSidecar(old).delete() }
+            }
+    }
+
+    private fun writeTextDurably(target: File, text: String) {
+        val parent = target.parentFile ?: error("目标目录无效")
+        parent.mkdirs()
+        val temporary = File(parent, "${target.name}.${System.nanoTime()}.part")
+        try {
+            FileOutputStream(temporary).use { output ->
+                output.write(text.toByteArray(Charsets.UTF_8))
+                output.flush()
+                output.fd.sync()
+            }
+            try {
+                Files.move(
+                    temporary.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(
+                    temporary.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
+        } finally {
+            if (temporary.exists()) temporary.delete()
+        }
+    }
+
+    private fun writeAssetDurably(assetPath: String, target: File) {
+        val parent = target.parentFile ?: error("目标目录无效")
+        parent.mkdirs()
+        val temporary = File(parent, "${target.name}.${System.nanoTime()}.part")
+        try {
+            context.assets.open(assetPath).use { input ->
+                FileOutputStream(temporary).use { output ->
+                    input.copyTo(output)
+                    output.flush()
+                    output.fd.sync()
+                }
+            }
+            try {
+                Files.move(
+                    temporary.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(
+                    temporary.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
+        } finally {
+            if (temporary.exists()) temporary.delete()
+        }
     }
 
     private companion object {

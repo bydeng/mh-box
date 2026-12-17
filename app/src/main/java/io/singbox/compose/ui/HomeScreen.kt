@@ -3,6 +3,7 @@ package io.singbox.compose.ui
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -40,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,10 +67,34 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.singbox.compose.R
 import io.singbox.compose.core.VpnConnectionState
 import io.singbox.compose.core.VpnStatus
-import io.singbox.compose.data.ProxyProfile
 import io.singbox.compose.data.RoutingMode
 import io.singbox.compose.data.UiSnapshot
 import kotlinx.coroutines.delay
+
+@Composable
+private fun rememberLoop(
+    active: Boolean,
+    initial: Float,
+    target: Float,
+    durationMs: Int,
+    easing: Easing,
+    reverse: Boolean,
+    label: String,
+): State<Float> {
+    if (!active) {
+        return remember(label) { mutableFloatStateOf(initial) }
+    }
+    val motion = rememberInfiniteTransition(label = label)
+    return motion.animateFloat(
+        initialValue = initial,
+        targetValue = target,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMs, easing = easing),
+            repeatMode = if (reverse) RepeatMode.Reverse else RepeatMode.Restart,
+        ),
+        label = label,
+    )
+}
 
 @Composable
 fun HomeScreen(
@@ -79,15 +105,28 @@ fun HomeScreen(
     onImportConfig: () -> Unit,
     configList: @Composable () -> Unit,
 ) {
-    val selected = snapshot.selectedProfile ?: snapshot.selectedMihomoProfile?.let { profile ->
-        ProxyProfile(
-            id = "external:${profile.id}",
-            name = profile.name,
-            type = io.singbox.compose.data.ProxyType.CUSTOM,
-            host = "",
-            port = 0,
-            outbound = "{}",
-        )
+    val externalSelected = snapshot.selectedMihomoProfile
+    val legacySelected = snapshot.selectedProfile
+    val selectedName = externalSelected?.name
+        ?: legacySelected?.compactDisplayName().orEmpty()
+    val selectedSubtitle = if (externalSelected != null) {
+        "完整 mihomo 配置"
+    } else {
+        legacySelected?.let { profile ->
+            buildString {
+                append(profile.type.label)
+                profile.latencyMs?.let { append(" · $it ms") }
+            }
+        }.orEmpty()
+    }
+    val lineBadge = if (externalSelected != null) {
+        "外部配置"
+    } else {
+        when (snapshot.routing.mode) {
+            RoutingMode.RULES -> "规则分流"
+            RoutingMode.GLOBAL -> "全局代理"
+            RoutingMode.DIRECT -> "直接连接"
+        }
     }
     val semantic = AppSemanticColors
 
@@ -115,7 +154,7 @@ fun HomeScreen(
 
         ConnectionHero(
             connection = connection,
-            selected = selected,
+            selectedName = selectedName,
             onToggle = onToggleConnection,
         )
 
@@ -123,8 +162,9 @@ fun HomeScreen(
         TrafficStats(connectionStatus = connection.status)
         Spacer(Modifier.height(13.dp))
         CurrentLineCard(
-            profile = selected,
-            routingMode = snapshot.routing.mode,
+            profileName = selectedName,
+            profileSubtitle = selectedSubtitle,
+            badge = lineBadge,
             onOpenNodes = onImportConfig,
             onOpenRouting = onOpenRouting,
         )
@@ -142,7 +182,7 @@ fun HomeScreen(
 @Composable
 private fun ConnectionHero(
     connection: VpnConnectionState,
-    selected: ProxyProfile?,
+    selectedName: String,
     onToggle: () -> Unit,
 ) {
     val semantic = AppSemanticColors
@@ -181,7 +221,7 @@ private fun ConnectionHero(
     val detail = when {
         connected -> formatElapsed(elapsed)
         connection.message.isNotBlank() -> connection.message
-        connection.status == VpnStatus.CONNECTING -> selected?.compactDisplayName().orEmpty()
+        connection.status == VpnStatus.CONNECTING -> selectedName
         else -> "轻触电源按钮开始连接"
     }
 
@@ -190,38 +230,38 @@ private fun ConnectionHero(
         connected -> 1_150 to 1.035f
         else -> 1_600 to 1.025f
     }
-    val motion = rememberInfiniteTransition(label = "connectionMotion")
-    val powerPulse = motion.animateFloat(
-        initialValue = 1f,
-        targetValue = powerTargetScale,
-        animationSpec = infiniteRepeatable(
-            animation = tween(powerDuration, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
+    val animateConnection = connected || connecting
+    val powerPulse = rememberLoop(
+        active = animateConnection,
+        initial = 1f,
+        target = powerTargetScale,
+        durationMs = powerDuration,
+        easing = FastOutSlowInEasing,
+        reverse = true,
         label = "powerPulseScale",
     )
-    val ringScale = motion.animateFloat(
-        initialValue = 0.975f,
-        targetValue = 1.018f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1_500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
+    val ringScale = rememberLoop(
+        active = animateConnection,
+        initial = 1f,
+        target = 1.018f,
+        durationMs = 1_500,
+        easing = FastOutSlowInEasing,
+        reverse = true,
         label = "ringScale",
     )
 
     val (orbitDuration, orbitTargetAlpha) = when {
         connecting -> 1_050 to 0.96f
         connected -> 5_800 to 0.68f
-        else -> 8_000 to 0.18f
+        else -> 8_000 to 0f
     }
-    val orbitRotation = motion.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(orbitDuration, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
+    val orbitRotation = rememberLoop(
+        active = animateConnection,
+        initial = 0f,
+        target = 360f,
+        durationMs = orbitDuration,
+        easing = LinearEasing,
+        reverse = false,
         label = "orbitRotation",
     )
     val orbitAlpha = animateFloatAsState(
@@ -230,42 +270,42 @@ private fun ConnectionHero(
         label = "orbitAlpha",
     )
 
-    val rippleProgress = motion.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2_100, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
+    val rippleProgress = rememberLoop(
+        active = animateConnection,
+        initial = 0f,
+        target = 1f,
+        durationMs = 2_100,
+        easing = LinearEasing,
+        reverse = false,
         label = "rippleProgress",
     )
-    val connectingRotation = motion.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
+    val connectingRotation = rememberLoop(
+        active = animateConnection,
+        initial = 0f,
+        target = 360f,
+        durationMs = 1_000,
+        easing = LinearEasing,
+        reverse = false,
         label = "connectingRotation",
     )
 
     val sheenDuration = if (connected) 4_600 else 6_000
-    val sheenProgress = motion.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(sheenDuration, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
+    val sheenProgress = rememberLoop(
+        active = connected,
+        initial = 0f,
+        target = 1f,
+        durationMs = sheenDuration,
+        easing = LinearEasing,
+        reverse = false,
         label = "heroSheenProgress",
     )
-    val highlightRotation = motion.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(3_400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
+    val highlightRotation = rememberLoop(
+        active = connected,
+        initial = 0f,
+        target = 360f,
+        durationMs = 3_400,
+        easing = LinearEasing,
+        reverse = false,
         label = "powerHighlightRotation",
     )
     val highlightAlpha = animateFloatAsState(
@@ -580,23 +620,22 @@ private fun TrafficStats(connectionStatus: VpnStatus) {
         connected -> 625
         else -> 1_600
     }
-    val motion = rememberInfiniteTransition(label = "trafficMotion")
-    val flow = motion.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(flowDuration, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
+    val flow = rememberLoop(
+        active = connected || connecting,
+        initial = 0f,
+        target = 1f,
+        durationMs = flowDuration,
+        easing = FastOutSlowInEasing,
+        reverse = true,
         label = "trafficFlowProgress",
     )
-    val valuePulse = motion.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1_100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
+    val valuePulse = rememberLoop(
+        active = connected || connecting,
+        initial = 0f,
+        target = 1f,
+        durationMs = 1_100,
+        easing = FastOutSlowInEasing,
+        reverse = true,
         label = "trafficValuePulse",
     )
     Row(
@@ -729,8 +768,9 @@ private fun TrafficValueCard(
 
 @Composable
 private fun CurrentLineCard(
-    profile: ProxyProfile?,
-    routingMode: RoutingMode,
+    profileName: String,
+    profileSubtitle: String,
+    badge: String,
     onOpenNodes: () -> Unit,
     onOpenRouting: () -> Unit,
 ) {
@@ -754,25 +794,22 @@ private fun CurrentLineCard(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RegionBadge(profile?.name.orEmpty(), 42.dp, 15.dp, 21.sp)
+            RegionBadge(profileName, 42.dp, 15.dp, 21.sp)
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = 11.dp),
             ) {
                 Text(
-                    profile?.listDisplayName().orEmpty().ifBlank { "尚未选择节点" },
+                    profileName.ifBlank { "尚未选择配置" },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (profile != null) {
+                if (profileSubtitle.isNotBlank()) {
                     Text(
-                        buildString {
-                            append(profile.type.label)
-                            profile.latencyMs?.let { append(" · $it ms") }
-                        },
+                        profileSubtitle,
                         modifier = Modifier.padding(top = 2.dp),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = semantic.muted,
@@ -789,11 +826,7 @@ private fun CurrentLineCard(
                 tonalElevation = 0.dp,
             ) {
                 Text(
-                    when (routingMode) {
-                        RoutingMode.RULES -> "规则分流"
-                        RoutingMode.GLOBAL -> "全局代理"
-                        RoutingMode.DIRECT -> "直接连接"
-                    },
+                    badge,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = semantic.blue,
@@ -915,10 +948,6 @@ private fun flagOf(first: Char, second: Char): String {
     fun indicator(letter: Char): String =
         String(Character.toChars(0x1F1E6 + (letter.uppercaseChar() - 'A')))
     return indicator(first) + indicator(second)
-}
-
-private fun ProxyProfile.listDisplayName(): String {
-    return compactDisplayName()
 }
 
 private fun formatElapsed(seconds: Long): String {

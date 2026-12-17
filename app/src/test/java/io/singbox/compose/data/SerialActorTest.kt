@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -60,6 +61,26 @@ class SerialActorTest {
             assertTrue(done.await(5, TimeUnit.SECONDS))
             assertEquals(1, errors.get())
             assertEquals(listOf("after"), messages.toList())
+        } finally {
+            actor.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun awaitIdleCompletesAfterAllEarlierCommands() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val values = Collections.synchronizedList(mutableListOf<Int>())
+        val actor = SerialActor<Int>(
+            scope = scope,
+            dispatcher = Dispatchers.Default,
+            handler = values::add,
+        )
+        try {
+            assertTrue(actor.enqueue(1))
+            assertTrue(actor.enqueue(2))
+            actor.awaitIdle()
+            assertEquals(listOf(1, 2), values.toList())
         } finally {
             actor.close()
             scope.cancel()

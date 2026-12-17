@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 
 /**
@@ -16,21 +17,37 @@ internal class SerialActor<T : Any>(
     private val onError: (Throwable) -> Unit = {},
     private val handler: (T) -> Unit,
 ) {
-    private val channel = Channel<T>(capacity = Channel.UNLIMITED)
+    private sealed interface Message<out T> {
+        data class Item<T>(val value: T) : Message<T>
+        data class Barrier(val done: CompletableDeferred<Unit>) : Message<Nothing>
+    }
+
+    private val channel = Channel<Message<T>>(capacity = Channel.UNLIMITED)
 
     init {
         scope.launch(dispatcher) {
-            for (item in channel) {
-                try {
-                    handler(item)
-                } catch (error: Throwable) {
-                    onError(error)
+            for (message in channel) {
+                when (message) {
+                    is Message.Item -> {
+                        try {
+                            handler(message.value)
+                        } catch (error: Throwable) {
+                            onError(error)
+                        }
+                    }
+                    is Message.Barrier -> message.done.complete(Unit)
                 }
             }
         }
     }
 
-    fun enqueue(item: T): Boolean = channel.trySend(item).isSuccess
+    fun enqueue(item: T): Boolean = channel.trySend(Message.Item(item)).isSuccess
+
+    suspend fun awaitIdle() {
+        val done = CompletableDeferred<Unit>()
+        channel.send(Message.Barrier(done))
+        done.await()
+    }
 
     fun close() {
         channel.close()

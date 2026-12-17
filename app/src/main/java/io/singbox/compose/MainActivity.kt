@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ResultReceiver
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -25,14 +26,10 @@ import androidx.lifecycle.lifecycleScope
 import io.singbox.compose.core.ConnectionStateBus
 import io.singbox.compose.core.QuickToggleTileService
 import io.singbox.compose.core.ServiceController
+import io.singbox.compose.core.TunnelStartCoordinator
 import io.singbox.compose.data.AppProxyMode
-import io.singbox.compose.data.AppRepository
-import io.singbox.compose.data.ConfigBuildResult
 import io.singbox.compose.data.RuntimeMode
 import io.singbox.compose.data.StartRequest
-import io.singbox.compose.data.SubscriptionDraft
-import io.singbox.compose.data.SubscriptionGroup
-import io.singbox.compose.data.SubscriptionImporter
 import io.singbox.compose.ui.AppViewModel
 import io.singbox.compose.ui.AppUiActions
 import io.singbox.compose.ui.MorandiTheme
@@ -41,9 +38,9 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val viewModel by viewModels<AppViewModel>()
+    private val startCoordinator by lazy { TunnelStartCoordinator(this) }
     private var pendingStart: StartRequest? = null
     private var configBuildInFlight = false
-    private var subscriptionUpdateInFlight by mutableStateOf(false)
 
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -64,6 +61,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         requestNotificationPermission()
 
@@ -82,67 +80,49 @@ class MainActivity : ComponentActivity() {
                                     requestConfiguredTunnelStart()
                                 }
                 },
-                            onSelectProfile = { id ->
-                                val changed = viewModel.snapshot.value.selectedProfileId != id
-                                viewModel.selectProfile(id)
-                                if (changed) restartVpnNow()
-                            },
-                            onDeleteProfile = {
-                                viewModel.deleteProfile(it)
-                                markRestartRequiredIfActive()
-                            },
-                            onLatencies = viewModel::updateLatencies,
-                            onNodeSort = viewModel::setNodeSortOrder,
-                            onImport = viewModel::importProfiles,
                             onImportMihomoProfile = { draft ->
                                 viewModel.importMihomoProfile(draft).also {
+                                    viewModel.awaitPersistence()
                                     markRestartRequiredIfActive()
                                 }
                             },
                             onUpdateMihomoProfile = { id ->
                                 viewModel.updateMihomoProfile(id).also {
-                                    markRestartRequiredIfActive()
+                                    viewModel.awaitPersistence()
+                                    if (viewModel.isActiveMihomoProfile(id)) {
+                                        markRestartRequiredIfActive()
+                                    }
                                 }
                             },
                             onSelectMihomoProfile = { id ->
                                 val changed =
                                     viewModel.snapshot.value.selectedMihomoProfileId != id
                                 viewModel.selectMihomoProfile(id)
-                                if (changed) restartVpnNow()
-                            },
-                            onDeleteMihomoProfile = {
-                                viewModel.deleteMihomoProfile(it)
-                                markRestartRequiredIfActive()
-                            },
-                            onRoutingMode = {
-                                viewModel.setRoutingMode(it)
-                            },
-                            onRequestLatencyTest = {
-                                if (connection.status == io.singbox.compose.core.VpnStatus.CONNECTED) {
-                                    io.singbox.compose.core.LatencyTestBus.start(
-                                        snapshot.profiles.map { it.id },
-                                    )
-                                    ServiceController.testLatency(this@MainActivity)
-                                } else {
-                                    Toast.makeText(
-                                        this@MainActivity,
-                                        "请先连接一个节点，再测试真实延迟",
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
+                                if (changed) {
+                                    lifecycleScope.launch {
+                                        viewModel.awaitPersistence()
+                                        restartVpnNow()
+                                    }
                                 }
                             },
-                            onUpdateSubscription = ::updateSubscription,
-                            onAddCustomRule = {
-                                viewModel.addCustomRule(it)
-                            },
-                            onUpdateCustomRules = {
-                                viewModel.replaceCustomRules(it)
-                            },
-                            onDeleteCustomRule = {
-                                viewModel.deleteCustomRule(it)
-                            },
-                            onToggleCustomRule = { id, enabled ->
-                                viewModel.setCustomRuleEnabled(id, enabled)
+                            onDeleteMihomoProfile = {
+                                val wasActive = viewModel.isActiveMihomoProfile(it)
+                                viewModel.deleteMihomoProfile(it)
+                                if (wasActive) {
+                                    lifecycleScope.launch {
+                                        viewModel.awaitPersistence()
+                                        val status = ConnectionStateBus.state.value.status
+                                        if (status == io.singbox.compose.core.VpnStatus.CONNECTED ||
+                                            status == io.singbox.compose.core.VpnStatus.CONNECTING
+                                        ) {
+                                            if (viewModel.snapshot.value.selectedMihomoProfile != null) {
+                                                restartVpnNow()
+                                            } else {
+                                                ServiceController.stop(this@MainActivity)
+                                            }
+                                        }
+                                    }
+                                }
                             },
                             onAppProxy = { mode, packages ->
                                 viewModel.setAppProxy(mode, packages)
@@ -191,24 +171,6 @@ class MainActivity : ComponentActivity() {
                                 ServiceController.closeConnections(this@MainActivity)
                             },
                             onTheme = viewModel::updateTheme,
-                            onBypassLan = {
-                                viewModel.setBypassLan(it)
-                            },
-                            onBlockQuic = {
-                                viewModel.setBlockQuic(it)
-                            },
-                            onBlockAds = {
-                                viewModel.setBlockAds(it)
-                            },
-                            onGooglePlay = {
-                                viewModel.setGooglePlay(it)
-                            },
-                            onChinaDomains = {
-                                viewModel.setChinaDomains(it)
-                            },
-                            onChinaIp = {
-                                viewModel.setChinaIp(it)
-                            },
                 onRestartConnection = ::restartVpnNow,
             )
             MorandiTheme(snapshot.settings.themeMode) {
@@ -221,14 +183,6 @@ class MainActivity : ComponentActivity() {
         }
         window.decorView.post { requestQuickTileIfNeeded() }
         handleExternalStart(intent)
-        lifecycleScope.launch {
-            val updated = runCatching {
-                viewModel.refreshDueBuiltInRules()
-            }.getOrDefault(0)
-            // Legacy rule data is kept readable but never injected into the
-            // active external mihomo profile, so refreshing it needs no VPN
-            // restart.
-        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -252,9 +206,7 @@ class MainActivity : ComponentActivity() {
         configBuildInFlight = true
         lifecycleScope.launch {
             try {
-                buildConfigOrReportError()
-                    ?.toStartRequest()
-                    ?.let(::requestTunnelStart)
+                prepareStartOrReportError()?.let(::requestTunnelStart)
             } finally {
                 configBuildInFlight = false
             }
@@ -262,7 +214,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestTunnelStart(request: StartRequest) {
-        if (viewModel.snapshot.value.settings.runtimeMode == RuntimeMode.PROXY) {
+        if (request.runtimeMode == RuntimeMode.PROXY) {
             ServiceController.start(this, request.config, request.nodeName, request.externalMihomo)
             viewModel.clearConnectionRestart()
             return
@@ -292,7 +244,7 @@ class MainActivity : ComponentActivity() {
         configBuildInFlight = true
         lifecycleScope.launch {
             try {
-                buildConfigOrReportError()?.toStartRequest()?.let { request ->
+                prepareStartOrReportError()?.let { request ->
                     if (
                         status == io.singbox.compose.core.VpnStatus.CONNECTED ||
                         status == io.singbox.compose.core.VpnStatus.CONNECTING
@@ -327,97 +279,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun updateSubscription(id: String) {
-        if (subscriptionUpdateInFlight) {
-            Toast.makeText(this, "订阅正在更新", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val subscription = viewModel.snapshot.value.subscriptions.firstOrNull { it.id == id }
-        if (subscription == null) {
-            Toast.makeText(this, "没有找到可更新的订阅", Toast.LENGTH_SHORT).show()
-            return
-        }
-        subscriptionUpdateInFlight = true
-        Toast.makeText(this, "正在更新 ${subscription.name}", Toast.LENGTH_SHORT).show()
-        lifecycleScope.launch {
-            runCatching {
-                fetchAndMergeSubscription(subscription)
-            }.onSuccess { nodeCount ->
-                markRestartRequiredIfActive()
-                Toast.makeText(
-                    this@MainActivity,
-                    "订阅已更新：$nodeCount 个节点",
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }.onFailure {
-                Toast.makeText(
-                    this@MainActivity,
-                    "订阅更新失败：${it.message ?: "网络错误"}",
-                    Toast.LENGTH_LONG,
-                ).show()
-            }
-            subscriptionUpdateInFlight = false
-        }
-    }
-
-    private fun updateAllSubscriptions() {
-        if (subscriptionUpdateInFlight) {
-            Toast.makeText(this, "订阅正在更新", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val subscriptions = viewModel.snapshot.value.subscriptions
-        if (subscriptions.isEmpty()) {
-            Toast.makeText(this, "还没有可更新的订阅", Toast.LENGTH_SHORT).show()
-            return
-        }
-        subscriptionUpdateInFlight = true
-        lifecycleScope.launch {
-            var succeeded = 0
-            var failed = 0
-            var totalNodes = 0
-            var firstError = ""
-            subscriptions.forEachIndexed { index, subscription ->
-                Toast.makeText(
-                    this@MainActivity,
-                    "正在更新订阅 ${index + 1}/${subscriptions.size}：${subscription.name}",
-                    Toast.LENGTH_SHORT,
-                ).show()
-                runCatching {
-                    fetchAndMergeSubscription(subscription)
-                }.onSuccess { nodeCount ->
-                    succeeded++
-                    totalNodes += nodeCount
-                }.onFailure { error ->
-                    failed++
-                    if (firstError.isBlank()) {
-                        firstError = error.message ?: "网络错误"
-                    }
-                }
-            }
-            if (succeeded > 0) markRestartRequiredIfActive()
-            subscriptionUpdateInFlight = false
-            val message = when {
-                failed == 0 -> "已更新 $succeeded 个订阅，共 $totalNodes 个节点"
-                succeeded == 0 -> "全部订阅更新失败：$firstError"
-                else -> "已更新 $succeeded 个订阅，$failed 个失败"
-            }
-            Toast.makeText(
-                this@MainActivity,
-                message,
-                if (failed == 0) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
-            ).show()
-        }
-    }
-
-    private suspend fun fetchAndMergeSubscription(subscription: SubscriptionGroup): Int {
-        val profiles = SubscriptionImporter.fetch(subscription.url)
-        viewModel.importProfiles(
-            profiles,
-            SubscriptionDraft(subscription.name, subscription.url),
-        )
-        return profiles.size
-    }
-
     private fun clearCache() {
         val receiver = object : ResultReceiver(Handler(Looper.getMainLooper())) {
             override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
@@ -446,18 +307,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleExternalStart(intent: Intent?) {
-        val token = intent?.getStringExtra(ServiceController.EXTRA_INTERNAL_START_TOKEN) ?: return
-        intent.removeExtra(ServiceController.EXTRA_INTERNAL_START_TOKEN)
-        if (!AppRepository(this).consumeInternalStartToken(token)) return
-        if (viewModel.snapshot.value.selectedProfile == null) {
-            ConnectionStateBus.setError("没有可用的节点")
-            return
-        }
+        if (!startCoordinator.consumeExternalStart(intent)) return
         requestConfiguredTunnelStart()
     }
 
-    private suspend fun buildConfigOrReportError(): ConfigBuildResult? = try {
-        viewModel.buildConfig()
+    private suspend fun prepareStartOrReportError(): StartRequest? = try {
+        startCoordinator.prepareSelected()
     } catch (error: Exception) {
         val message = error.message ?: error.javaClass.simpleName
         Toast.makeText(this, "连接配置无效：$message", Toast.LENGTH_LONG).show()

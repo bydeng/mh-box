@@ -92,6 +92,7 @@ class AppUpdater(private val context: Context) {
                     maxResponseBytes = MAX_JSON_SIZE,
                     accept = "application/vnd.github+json",
                     userAgent = "mh-box/${BuildConfig.VERSION_NAME}",
+                    allowedRedirectHosts = setOf("api.github.com"),
                 ),
             )
         } catch (failure: NetworkHttpStatusException) {

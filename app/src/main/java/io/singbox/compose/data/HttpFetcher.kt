@@ -25,6 +25,7 @@ data class HttpRequestSpec(
     val accept: String = "*/*",
     val userAgent: String = DEFAULT_USER_AGENT,
     val headers: Map<String, String> = emptyMap(),
+    val allowedRedirectHosts: Set<String>? = null,
 )
 
 sealed class NetworkException(
@@ -228,6 +229,7 @@ private class DefaultNetworkClient(
 
     private suspend fun open(request: HttpRequestSpec): HttpURLConnection {
         var url = parseHttpsUrl(request.url, initial = true)
+        enforceAllowedHost(url, request.allowedRedirectHosts, initial = true)
         repeat(request.maxRedirects + 1) { redirect ->
             currentCoroutineContext().ensureActive()
             val connection = try {
@@ -269,6 +271,7 @@ private class DefaultNetworkClient(
                     throw InvalidNetworkUrlException("服务器返回了无效跳转地址", error)
                 }
                 url = parseHttpsUrl(url.toString(), initial = false)
+                enforceAllowedHost(url, request.allowedRedirectHosts, initial = false)
             } else {
                 if (code !in 200..299) {
                     connection.disconnect()
@@ -332,6 +335,20 @@ private class DefaultNetworkClient(
             )
         }
         return url
+    }
+
+    private fun enforceAllowedHost(
+        url: URL,
+        allowedHosts: Set<String>?,
+        initial: Boolean,
+    ) {
+        if (allowedHosts == null) return
+        val allowed = allowedHosts.any { it.equals(url.host, ignoreCase = true) }
+        if (!allowed) {
+            throw InvalidNetworkUrlException(
+                if (initial) "网络地址主机未获允许" else "服务器跳转到了未授权主机",
+            )
+        }
     }
 
     private fun mapIoFailure(error: Throwable, prefix: String): NetworkException = when (error) {

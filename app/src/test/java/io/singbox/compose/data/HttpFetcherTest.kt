@@ -75,6 +75,30 @@ class HttpFetcherTest {
     }
 
     @Test
+    fun rejectsRedirectOutsideAllowedOfficialHosts() = runBlocking {
+        var calls = 0
+        val client = HttpFetcher.create { url ->
+            calls++
+            FakeHttpConnection(
+                url = url,
+                responseCode = 302,
+                body = ByteArray(0),
+                headers = mapOf("Location" to "https://evil.example.test/release.json"),
+            )
+        }
+
+        val result = runCatching {
+            client.getBytes(
+                request("https://api.github.com/repos/bydeng/mh-box/releases/latest")
+                    .copy(allowedRedirectHosts = setOf("api.github.com")),
+            )
+        }
+
+        assertTrue(result.exceptionOrNull() is InvalidNetworkUrlException)
+        assertEquals(1, calls)
+    }
+
+    @Test
     fun rejectsResponseAboveDeclaredOrStreamingLimit() = runBlocking {
         val declaredClient = HttpFetcher.create { url ->
             FakeHttpConnection(
