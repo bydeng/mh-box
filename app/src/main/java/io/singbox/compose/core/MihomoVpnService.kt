@@ -314,6 +314,7 @@ class MihomoVpnService : VpnService() {
         val builder = Builder()
             .setSession("mh-box · ${nodeName.ifBlank { "mihomo" }}")
             .setMtu(9000)
+            .setBlocking(false)
             .addAddress("172.19.0.1", 30)
             // Keep IPv6 captured even when disabled. mihomo rejects it before
             // routing, preventing Android from sending it around the VPN.

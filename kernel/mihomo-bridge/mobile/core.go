@@ -8,6 +8,8 @@ package mobile
 import (
 	"errors"
 	"fmt"
+	"io"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -19,6 +21,9 @@ import (
 	"github.com/metacubex/mihomo/hub"
 	"github.com/metacubex/mihomo/hub/executor"
 	"github.com/metacubex/mihomo/hub/route"
+	LC "github.com/metacubex/mihomo/listener/config"
+	"github.com/metacubex/mihomo/listener/sing_tun"
+	"github.com/metacubex/mihomo/tunnel"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -26,6 +31,7 @@ var lifecycle struct {
 	sync.Mutex
 	running bool
 	home    string
+	tun     io.Closer
 }
 
 const shutdownConfig = `
@@ -64,7 +70,7 @@ func CheckConfig(configText string, home string) error {
 
 // Start applies a previously validated native configuration. The caller must
 // Stop it before releasing or closing the Android VpnService TUN descriptor.
-func Start(configText string, home string) error {
+func Start(configText string, home string) (returnErr error) {
 	lifecycle.Lock()
 	defer lifecycle.Unlock()
 	if lifecycle.running {
@@ -74,9 +80,42 @@ func Start(configText string, home string) error {
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			returnErr = fmt.Errorf("mihomo start recovered a native panic: %v", recovered)
+			_ = stopLocked()
+		}
+	}()
+	tunOptions := cfg.General.Tun
+	manualAndroidTun := tunOptions.Enable && tunOptions.FileDescriptor > 0
+	if manualAndroidTun {
+		// Match ClashMetaForAndroid's JNI bridge: apply the profile with its
+		// built-in TUN disabled, then attach sing-tun directly to VpnService's
+		// descriptor using the addresses actually configured on that interface.
+		// Letting executor.ApplyConfig start TUN derives addresses from the
+		// DNS FakeIP range and may not match Android's tun device.
+		tunOptions.Device = sing_tun.InterfaceName
+		tunOptions.Stack = cfg.General.Tun.Stack
+		tunOptions.AutoRoute = false
+		tunOptions.AutoRedirect = false
+		tunOptions.AutoDetectInterface = false
+		tunOptions.DNSMode = ""
+		tunOptions.DNSHijack = []string{"172.19.0.2:53", "[fdfe:dcba:9876::2]:53"}
+		tunOptions.Inet4Address = []netip.Prefix{netip.MustParsePrefix("172.19.0.1/30")}
+		tunOptions.Inet6Address = []netip.Prefix{netip.MustParsePrefix("fdfe:dcba:9876::1/126")}
+		cfg.General.Tun = LC.Tun{Enable: false}
+	}
 	lifecycle.home = home
 	lifecycle.running = true
 	hub.ApplyConfig(cfg)
+	if manualAndroidTun {
+		closer, err := sing_tun.New(tunOptions, tunnel.Tunnel)
+		if err != nil {
+			_ = stopLocked()
+			return fmt.Errorf("attach Android TUN: %w", err)
+		}
+		lifecycle.tun = closer
+	}
 	return nil
 }
 
@@ -88,6 +127,14 @@ func Stop() error {
 	defer lifecycle.Unlock()
 	if !lifecycle.running {
 		return nil
+	}
+	return stopLocked()
+}
+
+func stopLocked() error {
+	if lifecycle.tun != nil {
+		_ = lifecycle.tun.Close()
+		lifecycle.tun = nil
 	}
 	// mihomo's executor.Shutdown closes the TUN but intentionally leaves
 	// general inbounds alive for process-level SIGHUP reloads. Applying an
@@ -189,6 +236,7 @@ func PrepareProfile(
 	root["ipv6"] = ipv6
 	root["geodata-mode"] = false
 	root["geo-auto-update"] = false
+	root["iptables"] = map[string]any{"enable": false}
 
 	resources, err := managedResourcePaths(root, home)
 	if err != nil {
@@ -241,6 +289,7 @@ func PrepareProfile(
 	tun["enable"] = vpnMode
 	tun["stack"] = stack
 	tun["auto-route"] = false
+	tun["auto-redirect"] = false
 	tun["auto-detect-interface"] = false
 	delete(tun, "include-package")
 	delete(tun, "exclude-package")

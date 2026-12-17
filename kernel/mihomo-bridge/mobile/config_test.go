@@ -153,6 +153,9 @@ dns:
 tun:
   enable: false
   include-package: [com.example]
+  auto-redirect: true
+iptables:
+  enable: true
 `
 	normalized, err := PrepareProfile(
 		imported, home, 42, 2080, 19097, "generated-secret", true, false, false,
@@ -167,6 +170,8 @@ tun:
 		"secret: generated-secret",
 		"file-descriptor: 42",
 		"IP-CIDR,::/0,REJECT",
+		"auto-redirect: false",
+		"iptables:\n    enable: false",
 	} {
 		if !strings.Contains(normalized, expected) {
 			t.Errorf("normalized profile does not contain %q:\n%s", expected, normalized)
