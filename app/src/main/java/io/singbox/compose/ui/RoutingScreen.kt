@@ -34,7 +34,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -418,7 +421,7 @@ private fun ProxyOptionRow(
     modifier: Modifier = Modifier,
 ) {
     val connectorColor = MaterialTheme.colorScheme.primary.copy(
-        alpha = if (option.selected) 0.58f else 0.30f,
+        alpha = if (option.selected) 0.62f else 0.34f,
     )
     Row(
         modifier = modifier
@@ -428,25 +431,36 @@ private fun ProxyOptionRow(
     ) {
         Canvas(
             modifier = Modifier
-                .width(18.dp)
+                .width(48.dp)
                 .fillMaxHeight(),
         ) {
-            val trunkX = 8.dp.toPx()
+            // Match the YouTube reply-thread geometry: the rail sits under
+            // the parent group icon's center and each child joins it through
+            // a rounded quarter-turn rather than a square T-junction.
+            val trunkX = 27.dp.toPx()
             val branchY = 27.dp.toPx()
+            val curveRadius = 11.dp.toPx()
             val stroke = 1.5.dp.toPx()
             drawLine(
                 color = connectorColor,
                 start = Offset(trunkX, 0f),
                 end = Offset(trunkX, if (isLast) branchY else size.height),
                 strokeWidth = stroke,
-                cap = StrokeCap.Round,
+                cap = StrokeCap.Butt,
             )
-            drawLine(
+            val branch = Path().apply {
+                moveTo(trunkX, branchY - curveRadius)
+                quadraticTo(trunkX, branchY, trunkX + curveRadius, branchY)
+                lineTo(size.width, branchY)
+            }
+            drawPath(
+                path = branch,
                 color = connectorColor,
-                start = Offset(trunkX, branchY),
-                end = Offset(size.width, branchY),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
+                style = Stroke(
+                    width = stroke,
+                    cap = StrokeCap.Butt,
+                    join = StrokeJoin.Round,
+                ),
             )
         }
         ProxyOptionCard(
