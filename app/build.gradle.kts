@@ -4,12 +4,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val ciVersionCode = providers.environmentVariable("SBC_VERSION_CODE")
+val ciVersionCode = providers.environmentVariable("MHBOX_VERSION_CODE")
     .orNull
     ?.toIntOrNull()
-val ciVersionName = providers.environmentVariable("SBC_VERSION_NAME").orNull
-val releaseKeystorePath = providers.environmentVariable("SBC_SIGNING_KEYSTORE").orNull
-val releaseSigningPassword = providers.environmentVariable("SBC_SIGNING_PASSWORD").orNull
+val ciVersionName = providers.environmentVariable("MHBOX_VERSION_NAME").orNull
+val releaseKeystorePath = providers.environmentVariable("MHBOX_SIGNING_KEYSTORE").orNull
+val releaseSigningPassword = providers.environmentVariable("MHBOX_SIGNING_PASSWORD").orNull
 val kernelVersion = file("libs/kernel-version.txt")
     .takeIf { it.isFile }
     ?.readText()
@@ -67,7 +67,7 @@ android {
             create("release") {
                 storeFile = file(releaseKeystorePath)
                 storePassword = releaseSigningPassword
-                keyAlias = "sbc-box"
+                keyAlias = "mh-box"
                 keyPassword = releaseSigningPassword
             }
         }

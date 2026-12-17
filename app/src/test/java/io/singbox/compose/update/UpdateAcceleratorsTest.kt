@@ -30,7 +30,7 @@ class UpdateAcceleratorsTest {
     @Test
     fun buildsOfficialPrefixAndTemplateUrls() {
         val target =
-            "https://github.com/bydeng/SBC-BOX/releases/download/v1.0.0/SBC-BOX.apk"
+            "https://github.com/bydeng/mh-box/releases/download/v1.0.0/mh-box.apk"
         val candidates = updateEndpointCandidates(emptyList())
 
         assertEquals(target, buildAcceleratedUrl(target, candidates.first()))

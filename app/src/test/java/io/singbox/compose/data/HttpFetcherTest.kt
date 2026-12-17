@@ -49,7 +49,7 @@ class HttpFetcherTest {
             calls.map(URL::toString),
         )
         assertTrue(connections.all { it.getRequestProperty("Accept") == "application/json" })
-        assertTrue(connections.all { it.getRequestProperty("User-Agent") == "SBC-TEST" })
+        assertTrue(connections.all { it.getRequestProperty("User-Agent") == "MHBOX-TEST" })
         assertTrue(connections.all { it.getRequestProperty("X-Test") == "1" })
     }
 
@@ -213,7 +213,7 @@ class HttpFetcherTest {
         readTimeoutMs = 2_000,
         maxResponseBytes = maxBytes,
         accept = "application/json",
-        userAgent = "SBC-TEST",
+        userAgent = "MHBOX-TEST",
         headers = headers,
     )
 

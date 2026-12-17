@@ -1,4 +1,4 @@
-module github.com/bydeng/sbc-box/kernel/mihomo-bridge
+module github.com/bydeng/mh-box/kernel/mihomo-bridge
 
 go 1.24
 
