@@ -23,7 +23,7 @@ data class UpdateEndpointResult(
 }
 
 private const val VALIDATION_SAMPLE_URL =
-    "https://github.com/bydeng/SBC-BOX/releases/download/v1/SBC-BOX.apk"
+    "https://github.com/bydeng/mh-box/releases/download/v1/SBC-BOX.apk"
 
 private val OFFICIAL_ACCELERATOR = UpdateAccelerator(
     id = "official",

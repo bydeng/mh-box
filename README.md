@@ -19,6 +19,12 @@ Android 适配层只接管运行环境所必需的内容：Mixed 端口、仅回
 磁贴、Wi-Fi 自动断开与状态展示。导入配置中的其他监听器或 `tunnels` 若无法在
 Android 生命周期内安全运行，会明确拒绝，而不是悄悄删除。
 
+应用内更新继续沿用原 SBC-BOX 的完整流程：检查最新 GitHub Release、探测和切换
+加速线路、下载 APK、校验包名/版本/签名后调起系统安装。更新源为新仓库
+`bydeng/mh-box`。为支持从旧版连续覆盖升级，新仓库必须配置与原仓库相同的
+`SBC_SIGNING_KEYSTORE_BASE64` 和 `SBC_SIGNING_PASSWORD`；没有这两项密钥时，
+工作流只上传带调试签名的 Debug APK，不发布可供应用内更新的正式 Release。
+
 ## DNS
 
 内置 DNS 覆写默认关闭。关闭时完整保留外部配置的 `dns`（包括

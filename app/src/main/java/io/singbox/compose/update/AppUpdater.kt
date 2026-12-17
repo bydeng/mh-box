@@ -373,7 +373,7 @@ class AppUpdater(private val context: Context) {
 
     companion object {
         const val LATEST_RELEASE_URL =
-            "https://api.github.com/repos/bydeng/SBC-BOX/releases/latest"
+            "https://api.github.com/repos/bydeng/mh-box/releases/latest"
         private const val UPDATE_DIRECTORY = "updates"
         private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
         private const val CONNECT_TIMEOUT_MS = 15_000
