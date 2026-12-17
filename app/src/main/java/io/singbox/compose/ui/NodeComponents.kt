@@ -129,7 +129,6 @@ internal fun NodeCard(
     profile: ProxyProfile,
     selected: Boolean,
     onClick: () -> Unit,
-    onFavorite: () -> Unit,
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
     latencyError: String? = null,
@@ -221,22 +220,6 @@ internal fun NodeCard(
                     color = latencyColor(profile.latencyMs),
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onFavorite),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painterResource(
-                        if (profile.favorite) R.drawable.ic_star else R.drawable.ic_star_outline,
-                    ),
-                    contentDescription = if (profile.favorite) "取消收藏" else "收藏",
-                    tint = if (profile.favorite) semantic.sand else semantic.subtle,
-                    modifier = Modifier.size(16.dp),
                 )
             }
         }

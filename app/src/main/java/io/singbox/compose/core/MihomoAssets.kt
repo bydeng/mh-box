@@ -33,6 +33,7 @@ internal object MihomoAssets {
 
     private val assets: Map<String, String> = mapOf(
         "geodata/GeoSite.dat" to "GeoSite.dat",
+        "geodata/country.mmdb" to "country.mmdb",
         "rules/mrs/geosite-category-ads-all.mrs" to "mrs/geosite-category-ads-all.mrs",
         "rules/mrs/geosite-cn.mrs" to "mrs/geosite-cn.mrs",
         "rules/mrs/geoip-cn.mrs" to "mrs/geoip-cn.mrs",

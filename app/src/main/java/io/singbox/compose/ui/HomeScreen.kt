@@ -75,11 +75,9 @@ fun HomeScreen(
     snapshot: UiSnapshot,
     connection: VpnConnectionState,
     onToggleConnection: () -> Unit,
-    onOpenNodes: () -> Unit,
     onOpenRouting: () -> Unit,
-    onSelectProfile: (String) -> Unit,
-    onFavorite: (String, Boolean) -> Unit,
-    onUpdateAllSubscriptions: () -> Unit,
+    onImportConfig: () -> Unit,
+    configList: @Composable () -> Unit,
 ) {
     val selected = snapshot.selectedProfile ?: snapshot.selectedMihomoProfile?.let { profile ->
         ProxyProfile(
@@ -91,7 +89,6 @@ fun HomeScreen(
             outbound = "{}",
         )
     }
-    val favorites = snapshot.profiles.filter { it.favorite && it.id != selected?.id }
     val semantic = AppSemanticColors
 
     Column(
@@ -108,10 +105,9 @@ fun HomeScreen(
             subtitle = "安全连接中心",
             actions = {
                 HeaderIconButton(
-                    onClick = onUpdateAllSubscriptions,
-                    iconRes = R.drawable.ic_sync,
-                    contentDescription = "更新全部订阅",
-                    enabled = snapshot.subscriptions.isNotEmpty(),
+                    onClick = onImportConfig,
+                    iconRes = R.drawable.ic_import_config,
+                    contentDescription = "导入完整配置",
                 )
             },
         )
@@ -129,45 +125,17 @@ fun HomeScreen(
         CurrentLineCard(
             profile = selected,
             routingMode = snapshot.routing.mode,
-            onOpenNodes = onOpenNodes,
+            onOpenNodes = onImportConfig,
             onOpenRouting = onOpenRouting,
         )
 
         Spacer(Modifier.height(16.dp))
         SectionLabel(
-            text = "常用节点",
+            text = "配置列表",
             modifier = Modifier.padding(horizontal = 4.dp),
-            trailing = {
-                HeaderCapsuleButton(
-                    text = "管理",
-                    onClick = onOpenNodes,
-                )
-            },
         )
-        Spacer(Modifier.height(3.dp))
-        if (favorites.isEmpty()) {
-            GroupedCard {
-                Text(
-                    "暂无常用节点",
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 16.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = semantic.subtle,
-                )
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                favorites.forEach { profile ->
-                    NodeCard(
-                        profile = profile,
-                        selected = false,
-                        onClick = { onSelectProfile(profile.id) },
-                        onFavorite = { onFavorite(profile.id, !profile.favorite) },
-                        onMore = onOpenNodes,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                }
-            }
-        }
+        Spacer(Modifier.height(5.dp))
+        configList()
     }
 }
 

@@ -278,8 +278,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 allowLan = settings.allowLan,
                 ipv6 = settings.ipv6Enabled,
                 overrideDns = settings.dnsOverrideEnabled,
-                directDns = settings.directDns,
-                remoteDns = settings.remoteDns,
+                dnsOverrideJson = settings.dnsOverrideConfig.toKernelJson(),
                 stack = when (settings.tunImplementation) {
                     io.singbox.compose.data.TunImplementation.GVISOR -> "gvisor"
                     io.singbox.compose.data.TunImplementation.SYSTEM -> "system"
@@ -306,21 +305,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 current.copy(
                     profiles = current.profiles.map { profile ->
                         values[profile.id]?.let { profile.copy(latencyMs = it) } ?: profile
-                    },
-                )
-            },
-            commands = { _, after ->
-                listOf(AppPersistenceCommand.SaveProfiles(after.profiles))
-            },
-        )
-    }
-
-    fun setFavorite(id: String, favorite: Boolean) {
-        mutate(
-            transform = { current ->
-                current.copy(
-                    profiles = current.profiles.map {
-                        if (it.id == id) it.copy(favorite = favorite) else it
                     },
                 )
             },
@@ -368,6 +352,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setDnsOverrideEnabled(enabled: Boolean) {
         updateSettings { it.copy(dnsOverrideEnabled = enabled) }
+    }
+
+    fun setDnsOverrideConfig(config: io.singbox.compose.data.DnsOverrideSettings) {
+        updateSettings { it.copy(dnsOverrideConfig = config) }
     }
 
     fun setRuntimeMode(mode: io.singbox.compose.data.RuntimeMode) {

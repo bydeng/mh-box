@@ -131,6 +131,12 @@ class MihomoVpnService : VpnService() {
                     scope.launch { selectProxy(group, proxy) }
                 }
             }
+            ServiceController.ACTION_TEST_PROXY_GROUP -> {
+                val group = intent.getStringExtra(ServiceController.EXTRA_PROXY_GROUP).orEmpty()
+                if (coreStarted && group.isNotBlank()) {
+                    scope.launch { testProxyGroup(group) }
+                }
+            }
             null -> repository.loadActiveService()?.let { active ->
                 val restored = if (active.externalMihomo &&
                     active.config.startsWith(ACTIVE_PROFILE_PREFIX)
@@ -237,8 +243,7 @@ class MihomoVpnService : VpnService() {
                 allowLan = settings.allowLan,
                 ipv6 = settings.ipv6Enabled,
                 overrideDns = settings.dnsOverrideEnabled,
-                directDns = settings.directDns,
-                remoteDns = settings.remoteDns,
+                dnsOverrideJson = settings.dnsOverrideConfig.toKernelJson(),
                 stack = stack,
             )
             checkProxyPortAvailable(settings)
@@ -266,8 +271,7 @@ class MihomoVpnService : VpnService() {
                     allowLan = settings.allowLan,
                     ipv6 = settings.ipv6Enabled,
                     overrideDns = settings.dnsOverrideEnabled,
-                    directDns = settings.directDns,
-                    remoteDns = settings.remoteDns,
+                    dnsOverrideJson = settings.dnsOverrideConfig.toKernelJson(),
                     stack = stack,
                 )
                 MihomoNative.start(normalized, home.absolutePath)
@@ -462,6 +466,22 @@ class MihomoVpnService : VpnService() {
             refreshProxyGroups()
         }.onFailure {
             ProxyGroupsBus.failure(it.message?.takeIf(String::isNotBlank) ?: "切换节点失败")
+        }
+    }
+
+    private suspend fun testProxyGroup(group: String) {
+        ProxyGroupsBus.loading()
+        runCatching {
+            val encodedGroup = URLEncoder.encode(group, StandardCharsets.UTF_8.name())
+                .replace("+", "%20")
+            val encodedUrl = URLEncoder.encode(LATENCY_TEST_URL, StandardCharsets.UTF_8.name())
+            controllerRequest(
+                "GET",
+                "/group/$encodedGroup/delay?url=$encodedUrl&timeout=5000",
+            )
+            refreshProxyGroups()
+        }.onFailure {
+            ProxyGroupsBus.failure(it.message?.takeIf(String::isNotBlank) ?: "策略组测速失败")
         }
     }
 

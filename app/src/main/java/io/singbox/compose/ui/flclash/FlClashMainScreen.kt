@@ -49,7 +49,6 @@ private enum class FlClashTab(
     DASHBOARD("仪表盘", R.drawable.ic_nav_home),
     PROXIES("代理", R.drawable.ic_nav_nodes),
     CONNECTIONS("连接", R.drawable.ic_nav_connections),
-    PROFILES("配置", R.drawable.ic_nav_routing),
     SETTINGS("设置", R.drawable.ic_nav_settings),
 }
 
@@ -198,15 +197,6 @@ fun FlClashMainScreen(
                         connection = connection,
                         customRules = snapshot.customRules,
                         onDisconnectAll = actions.onCloseAllConnections,
-                    )
-                    FlClashTab.PROFILES -> FlClashProfilesScreen(
-                        snapshot = snapshot,
-                        callbacks = actions,
-                        onOpenRuleEditor = { ruleId ->
-                            editingRuleId = ruleId
-                            detail = FlClashDetail.RULE_EDITOR
-                        },
-                        onOpenImport = { detail = FlClashDetail.IMPORT },
                     )
                     FlClashTab.SETTINGS -> FlClashSettingsScreen(snapshot, actions)
                 }

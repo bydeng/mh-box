@@ -335,41 +335,6 @@ internal fun FlClashProfilesScreen(
             }
         }
 
-        item(key = "subscriptions") {
-            FlClashSectionCard(
-                title = "订阅更新",
-                subtitle = "${snapshot.subscriptions.size} 个订阅",
-                actionText = "全部更新",
-                onAction = callbacks.onUpdateAllSubscriptions,
-            ) {
-                if (snapshot.subscriptions.isEmpty()) {
-                    Text(
-                        "暂无订阅，可通过右上角“导入”添加。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    snapshot.subscriptions.forEach { subscription ->
-                        val count = snapshot.profiles.count {
-                            it.subscriptionId == subscription.id
-                        }
-                        FlClashSettingRow(
-                            title = subscription.name,
-                            subtitle = "$count 个节点 · ${formatRuleUpdateTime(subscription.updatedAt)}",
-                            showChevron = false,
-                            trailing = {
-                                FlClashPillButton(
-                                    text = "更新",
-                                    onClick = {
-                                        callbacks.onUpdateSubscription(subscription.id)
-                                    },
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 

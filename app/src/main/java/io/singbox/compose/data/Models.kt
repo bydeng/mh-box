@@ -1,5 +1,6 @@
 package io.singbox.compose.data
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 enum class ProxyType(val label: String) {
@@ -24,7 +25,6 @@ data class ProxyProfile(
     val outbound: String,
     val sourceUri: String? = null,
     val latencyMs: Int? = null,
-    val favorite: Boolean = false,
     val subscriptionId: String? = null,
     val addedAt: Long = System.currentTimeMillis(),
 ) {
@@ -37,7 +37,6 @@ data class ProxyProfile(
         .put("outbound", outbound)
         .put("sourceUri", sourceUri)
         .put("latencyMs", latencyMs)
-        .put("favorite", favorite)
         .put("subscriptionId", subscriptionId)
         .put("addedAt", addedAt)
 
@@ -53,7 +52,6 @@ data class ProxyProfile(
             outbound = value.getString("outbound"),
             sourceUri = value.optString("sourceUri").takeIf { it.isNotBlank() },
             latencyMs = value.optInt("latencyMs", 0).takeIf { it > 0 },
-            favorite = value.optBoolean("favorite", false),
             subscriptionId = value.optString("subscriptionId").takeIf { it.isNotBlank() },
             addedAt = value.optLong("addedAt", System.currentTimeMillis()),
         )
@@ -167,6 +165,160 @@ object DnsDefaults {
     const val POLICY_VERSION = 2
 }
 
+/**
+ * Clash Verge Rev DNS override form. String fields intentionally retain the
+ * same comma/semicolon input format used by Verge, then convert to native
+ * mihomo YAML values in [toKernelJson].
+ */
+data class DnsOverrideSettings(
+    val listen: String = ":53",
+    val enhancedMode: String = "fake-ip",
+    val fakeIpRange: String = "198.18.0.1/16",
+    val fakeIpRange6: String = "fdfe:dcba:9876::1/64",
+    val fakeIpFilterMode: String = "blacklist",
+    val preferH3: Boolean = false,
+    val respectRules: Boolean = false,
+    val useHosts: Boolean = false,
+    val useSystemHosts: Boolean = false,
+    val fakeIpFilter: String = "*.lan, *.local, *.arpa, time.*.com, ntp.*.com, +.market.xiaomi.com, localhost.ptlogin2.qq.com, *.msftncsi.com, www.msftconnecttest.com",
+    val defaultNameserver: String = "system, 223.6.6.6, 8.8.8.8, 2400:3200::1, 2001:4860:4860::8888",
+    val nameserver: String = "8.8.8.8, https://doh.pub/dns-query, https://dns.alidns.com/dns-query",
+    val fallback: String = "",
+    val proxyServerNameserver: String = "",
+    val directNameserver: String = "",
+    val directNameserverFollowPolicy: Boolean = false,
+    val fallbackGeoip: Boolean = true,
+    val fallbackGeoipCode: String = "CN",
+    val fallbackIpCidr: String = "240.0.0.0/4, 0.0.0.0/32",
+    val fallbackDomain: String = "+.google.com, +.facebook.com, +.youtube.com",
+    val nameserverPolicy: String = "",
+    val hosts: String = "",
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("listen", listen)
+        .put("enhancedMode", enhancedMode)
+        .put("fakeIpRange", fakeIpRange)
+        .put("fakeIpRange6", fakeIpRange6)
+        .put("fakeIpFilterMode", fakeIpFilterMode)
+        .put("preferH3", preferH3)
+        .put("respectRules", respectRules)
+        .put("useHosts", useHosts)
+        .put("useSystemHosts", useSystemHosts)
+        .put("fakeIpFilter", fakeIpFilter)
+        .put("defaultNameserver", defaultNameserver)
+        .put("nameserver", nameserver)
+        .put("fallback", fallback)
+        .put("proxyServerNameserver", proxyServerNameserver)
+        .put("directNameserver", directNameserver)
+        .put("directNameserverFollowPolicy", directNameserverFollowPolicy)
+        .put("fallbackGeoip", fallbackGeoip)
+        .put("fallbackGeoipCode", fallbackGeoipCode)
+        .put("fallbackIpCidr", fallbackIpCidr)
+        .put("fallbackDomain", fallbackDomain)
+        .put("nameserverPolicy", nameserverPolicy)
+        .put("hosts", hosts)
+
+    fun toKernelJson(): String {
+        fun list(value: String): JSONArray = JSONArray(
+            value.split(',').map(String::trim).filter(String::isNotBlank),
+        )
+        fun mappings(value: String, semicolonLists: Boolean): JSONObject {
+            val result = JSONObject()
+            value.split(',').map(String::trim).filter(String::isNotBlank).forEach { item ->
+                val parts = item.split('=', limit = 2)
+                if (parts.size == 2) {
+                    val key = parts[0].trim()
+                    val raw = parts[1].trim()
+                    if (key.isNotBlank() && raw.isNotBlank()) {
+                        val values = raw.split(';').map(String::trim).filter(String::isNotBlank)
+                        result.put(
+                            key,
+                            if (semicolonLists && values.size > 1) JSONArray(values) else raw,
+                        )
+                    }
+                }
+            }
+            return result
+        }
+        return JSONObject()
+            .put(
+                "dns",
+                JSONObject()
+                    .put("enable", true)
+                    .put("listen", listen.trim())
+                    .put("enhanced-mode", enhancedMode)
+                    .put("fake-ip-range", fakeIpRange.trim())
+                    .put("fake-ip-range6", fakeIpRange6.trim())
+                    .put("fake-ip-filter-mode", fakeIpFilterMode)
+                    .put("prefer-h3", preferH3)
+                    .put("respect-rules", respectRules)
+                    .put("use-hosts", useHosts)
+                    .put("use-system-hosts", useSystemHosts)
+                    .put("fake-ip-filter", list(fakeIpFilter))
+                    .put("default-nameserver", list(defaultNameserver))
+                    .put("nameserver", list(nameserver))
+                    .put("fallback", list(fallback))
+                    .put("proxy-server-nameserver", list(proxyServerNameserver))
+                    .put("direct-nameserver", list(directNameserver))
+                    .put("direct-nameserver-follow-policy", directNameserverFollowPolicy)
+                    .put("nameserver-policy", mappings(nameserverPolicy, true))
+                    .put(
+                        "fallback-filter",
+                        JSONObject()
+                            .put("geoip", fallbackGeoip)
+                            .put("geoip-code", fallbackGeoipCode.trim())
+                            .put("ipcidr", list(fallbackIpCidr))
+                            .put("domain", list(fallbackDomain)),
+                    ),
+            )
+            .put("hosts", mappings(hosts, true))
+            .toString()
+    }
+
+    fun validationError(): String? {
+        if (enhancedMode !in setOf("fake-ip", "redir-host")) return "增强模式无效"
+        if (fakeIpFilterMode !in setOf("blacklist", "whitelist")) return "FakeIP 过滤模式无效"
+        if (nameserver.isBlank()) return "至少填写一个默认 nameserver"
+        if (defaultNameserver.isBlank()) return "至少填写一个 default-nameserver"
+        if (enhancedMode == "fake-ip" && fakeIpRange.isBlank()) return "FakeIP 模式需要 IPv4 范围"
+        return null
+    }
+
+    companion object {
+        fun fromJson(value: JSONObject?): DnsOverrideSettings {
+            val defaults = DnsOverrideSettings()
+            if (value == null) return defaults
+            return DnsOverrideSettings(
+                listen = value.optString("listen", defaults.listen),
+                enhancedMode = value.optString("enhancedMode", defaults.enhancedMode),
+                fakeIpRange = value.optString("fakeIpRange", defaults.fakeIpRange),
+                fakeIpRange6 = value.optString("fakeIpRange6", defaults.fakeIpRange6),
+                fakeIpFilterMode = value.optString("fakeIpFilterMode", defaults.fakeIpFilterMode),
+                preferH3 = value.optBoolean("preferH3", defaults.preferH3),
+                respectRules = value.optBoolean("respectRules", defaults.respectRules),
+                useHosts = value.optBoolean("useHosts", defaults.useHosts),
+                useSystemHosts = value.optBoolean("useSystemHosts", defaults.useSystemHosts),
+                fakeIpFilter = value.optString("fakeIpFilter", defaults.fakeIpFilter),
+                defaultNameserver = value.optString("defaultNameserver", defaults.defaultNameserver),
+                nameserver = value.optString("nameserver", defaults.nameserver),
+                fallback = value.optString("fallback", defaults.fallback),
+                proxyServerNameserver = value.optString("proxyServerNameserver", defaults.proxyServerNameserver),
+                directNameserver = value.optString("directNameserver", defaults.directNameserver),
+                directNameserverFollowPolicy = value.optBoolean(
+                    "directNameserverFollowPolicy",
+                    defaults.directNameserverFollowPolicy,
+                ),
+                fallbackGeoip = value.optBoolean("fallbackGeoip", defaults.fallbackGeoip),
+                fallbackGeoipCode = value.optString("fallbackGeoipCode", defaults.fallbackGeoipCode),
+                fallbackIpCidr = value.optString("fallbackIpCidr", defaults.fallbackIpCidr),
+                fallbackDomain = value.optString("fallbackDomain", defaults.fallbackDomain),
+                nameserverPolicy = value.optString("nameserverPolicy", defaults.nameserverPolicy),
+                hosts = value.optString("hosts", defaults.hosts),
+            )
+        }
+    }
+}
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val quickTileRequested: Boolean = false,
@@ -179,6 +331,7 @@ data class AppSettings(
     val directDns: String = DnsDefaults.DIRECT_DNS,
     val remoteDns: String = DnsDefaults.REMOTE_DNS,
     val dnsOverrideEnabled: Boolean = false,
+    val dnsOverrideConfig: DnsOverrideSettings = DnsOverrideSettings(),
     val runtimeMode: RuntimeMode = RuntimeMode.VPN,
     val tunImplementation: TunImplementation = TunImplementation.GVISOR,
     val ipv6Enabled: Boolean = false,

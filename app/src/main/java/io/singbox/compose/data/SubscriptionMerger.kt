@@ -57,7 +57,6 @@ object SubscriptionMerger {
             profile.copy(
                 id = previous?.id ?: profile.id,
                 latencyMs = previous?.latencyMs,
-                favorite = previous?.favorite ?: profile.favorite,
                 subscriptionId = group.id,
             )
         }

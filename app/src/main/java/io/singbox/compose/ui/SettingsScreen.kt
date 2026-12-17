@@ -78,6 +78,7 @@ import io.singbox.compose.data.AppNetworking
 import io.singbox.compose.data.AppProxyMode
 import io.singbox.compose.data.ConfigBuilder
 import io.singbox.compose.data.DnsDefaults
+import io.singbox.compose.data.DnsOverrideSettings
 import io.singbox.compose.data.ProxyAppDefaults
 import io.singbox.compose.data.RuntimeMode
 import io.singbox.compose.data.ThemeMode
@@ -110,6 +111,7 @@ fun SettingsScreen(
     onBlockedWifi: (Set<String>) -> Unit,
     onDnsSettings: (String, String) -> Unit,
     onDnsOverrideEnabled: (Boolean) -> Unit,
+    onDnsOverrideConfig: (DnsOverrideSettings) -> Unit,
     onRuntimeMode: (RuntimeMode) -> Unit,
     onTunMode: (TunImplementation) -> Unit,
     onIpv6: (Boolean) -> Unit,
@@ -409,9 +411,10 @@ fun SettingsScreen(
             initialDirectDns = snapshot.settings.directDns,
             initialRemoteDns = snapshot.settings.remoteDns,
             initialOverride = snapshot.settings.dnsOverrideEnabled,
+            initialConfig = snapshot.settings.dnsOverrideConfig,
             onDismiss = { showDns = false },
-            onApply = { direct, remote, override ->
-                onDnsSettings(direct, remote)
+            onApply = { config, override ->
+                onDnsOverrideConfig(config)
                 onDnsOverrideEnabled(override)
                 showDns = false
             },
@@ -2256,27 +2259,20 @@ private fun DnsSettingsDialog(
     initialDirectDns: String,
     initialRemoteDns: String,
     initialOverride: Boolean,
+    initialConfig: DnsOverrideSettings,
     onDismiss: () -> Unit,
-    onApply: (String, String, Boolean) -> Unit,
+    onApply: (DnsOverrideSettings, Boolean) -> Unit,
 ) {
-    var directDns by remember { mutableStateOf(initialDirectDns) }
-    var remoteDns by remember { mutableStateOf(initialRemoteDns) }
+    var config by remember { mutableStateOf(initialConfig) }
     var overrideDns by remember { mutableStateOf(initialOverride) }
-    val directDnsError = ConfigBuilder.dnsValidationError(directDns)
-    val remoteDnsError = if (remoteDns.isBlank()) {
-        "请输入远程 DNS 地址"
-    } else {
-        ConfigBuilder.dnsValidationError(remoteDns)
-    }
+    val validationError = if (overrideDns) config.validationError() else null
     SecondaryDialog(
         title = "DNS 设置",
         onDismissRequest = onDismiss,
-        infoText = "默认关闭：使用导入配置自带的 DNS。开启后由应用内置策略覆写 DNS：" +
-            "国内域名与本地域名走直连 DNS，国外域名走远程 DNS；VPN 运行时使用 FakeDNS。" +
-            "关闭 IPv6 时的防旁路设置始终生效。",
-        confirmEnabled = !overrideDns || directDnsError == null && remoteDnsError == null,
+        infoText = "按 Clash Verge Rev 的 DNS 覆写表单生成 mihomo 原生 DNS 配置。默认关闭并完整保留外部配置的 DNS；开启后替代外部 dns 与 hosts。Android 的 DNS 监听由 VpnService/TUN 接管。",
+        confirmEnabled = validationError == null,
         contentScrollable = true,
-        onConfirm = { onApply(directDns, remoteDns, overrideDns) },
+        onConfirm = { onApply(config, overrideDns) },
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2289,39 +2285,13 @@ private fun DnsSettingsDialog(
             )
             Switch(checked = overrideDns, onCheckedChange = { overrideDns = it })
         }
-        Spacer(Modifier.height(9.dp))
-        OutlinedTextField(
-            value = directDns,
-            onValueChange = { directDns = it },
+        if (validationError != null) {
+            Text(validationError, color = MaterialTheme.colorScheme.error)
+        }
+        DnsOverrideForm(
+            config = config,
             enabled = overrideDns,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("直连 DNS") },
-            placeholder = { Text(DnsDefaults.DIRECT_DNS) },
-            singleLine = true,
-            shape = RoundedCornerShape(AppDimens.CardCorner),
-            isError = directDnsError != null,
-            supportingText = if (directDnsError != null) {
-                { Text(directDnsError) }
-            } else {
-                null
-            },
-        )
-        Spacer(Modifier.height(9.dp))
-        OutlinedTextField(
-            value = remoteDns,
-            onValueChange = { remoteDns = it },
-            enabled = overrideDns,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("远程 DNS") },
-            placeholder = { Text(DnsDefaults.REMOTE_DNS) },
-            singleLine = true,
-            shape = RoundedCornerShape(AppDimens.CardCorner),
-            isError = remoteDnsError != null,
-            supportingText = if (remoteDnsError != null) {
-                { Text(remoteDnsError) }
-            } else {
-                null
-            },
+            onChange = { config = it },
         )
     }
 }

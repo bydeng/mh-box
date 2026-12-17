@@ -10,3 +10,7 @@
 校验与运行，避免首次导入配置时依赖 GitHub 下载速率。更新脚本
 `scripts/update-geodata.sh` 只有在摘要匹配当前审核版本时才会替换文件；
 上游资产变化时脚本会失败并要求重新审核。
+
+`country.mmdb` 同样来自 `meta-rules-dat` 的 `latest` Release，SHA-256 为
+`5f1f154a7e42033876932006ecec6439569d021de000c7e00a6d32a7b7514cd9`，
+供 DNS `fallback-filter.geoip` 在 Android 上离线使用。

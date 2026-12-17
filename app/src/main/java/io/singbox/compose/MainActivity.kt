@@ -48,7 +48,6 @@ class MainActivity : ComponentActivity() {
     private val viewModel by viewModels<AppViewModel>()
     private var pendingStart: StartRequest? = null
     private var configBuildInFlight = false
-    private var openNodesRequested by mutableStateOf(false)
     private var subscriptionUpdateInFlight by mutableStateOf(false)
 
     private val vpnPermissionLauncher = registerForActivityResult(
@@ -72,8 +71,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         requestNotificationPermission()
-        openNodesRequested =
-            intent?.getBooleanExtra(ServiceController.EXTRA_OPEN_NODES, false) == true
 
         setContent {
             val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
@@ -102,7 +99,6 @@ class MainActivity : ComponentActivity() {
                                 markRestartRequiredIfActive()
                             },
                             onLatencies = viewModel::updateLatencies,
-                            onFavorite = viewModel::setFavorite,
                             onNodeSort = viewModel::setNodeSortOrder,
                             onImport = viewModel::importProfiles,
                             onImportMihomoProfile = { draft ->
@@ -142,7 +138,6 @@ class MainActivity : ComponentActivity() {
                                     ).show()
                                 }
                             },
-                            onUpdateAllSubscriptions = ::updateAllSubscriptions,
                             onUpdateSubscription = ::updateSubscription,
                             onAddCustomRule = {
                                 viewModel.addCustomRule(it)
@@ -172,6 +167,10 @@ class MainActivity : ComponentActivity() {
                             },
                             onDnsOverrideEnabled = {
                                 viewModel.setDnsOverrideEnabled(it)
+                                markRestartRequiredIfActive()
+                            },
+                            onDnsOverrideConfig = {
+                                viewModel.setDnsOverrideConfig(it)
                                 markRestartRequiredIfActive()
                             },
                             onRuntimeMode = {
@@ -237,8 +236,6 @@ class MainActivity : ComponentActivity() {
                         snapshot = snapshot,
                         connection = connection,
                         actions = actions,
-                        openNodesRequested = openNodesRequested,
-                        onOpenNodesHandled = { openNodesRequested = false },
                     )
                 }
             }
@@ -258,9 +255,6 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra(ServiceController.EXTRA_OPEN_NODES, false)) {
-            openNodesRequested = true
-        }
         handleExternalStart(intent)
     }
 

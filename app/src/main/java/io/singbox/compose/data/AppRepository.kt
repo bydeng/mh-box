@@ -8,6 +8,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
 import org.json.JSONArray
+import org.json.JSONObject
 
 class AppRepository(private val context: Context) {
     private val preferences =
@@ -82,6 +83,12 @@ class AppRepository(private val context: Context) {
             directDns = storedDirectDns ?: DnsDefaults.DIRECT_DNS,
             remoteDns = storedRemoteDns ?: DnsDefaults.REMOTE_DNS,
             dnsOverrideEnabled = preferences.getBoolean(KEY_DNS_OVERRIDE_ENABLED, false),
+            dnsOverrideConfig = DnsOverrideSettings.fromJson(
+                runCatching {
+                    preferences.getString(KEY_DNS_OVERRIDE_CONFIG, null)
+                        ?.let(::JSONObject)
+                }.getOrNull(),
+            ),
             runtimeMode = enumValue(
                 preferences.getString(KEY_RUNTIME_MODE, RuntimeMode.VPN.name),
                 RuntimeMode.VPN,
@@ -250,6 +257,7 @@ class AppRepository(private val context: Context) {
             .putString(KEY_DIRECT_DNS, settings.directDns)
             .putString(KEY_REMOTE_DNS, settings.remoteDns)
             .putBoolean(KEY_DNS_OVERRIDE_ENABLED, settings.dnsOverrideEnabled)
+            .putString(KEY_DNS_OVERRIDE_CONFIG, settings.dnsOverrideConfig.toJson().toString())
             .putString(KEY_RUNTIME_MODE, settings.runtimeMode.name)
             .putString(KEY_TUN_IMPLEMENTATION, settings.tunImplementation.name)
             .putBoolean(KEY_IPV6_ENABLED, settings.ipv6Enabled)
@@ -390,6 +398,7 @@ class AppRepository(private val context: Context) {
         const val KEY_REMOTE_DNS = "remote_dns"
         const val KEY_DNS_POLICY_VERSION = "dns_policy_version"
         const val KEY_DNS_OVERRIDE_ENABLED = "dns_override_enabled"
+        const val KEY_DNS_OVERRIDE_CONFIG = "dns_override_config"
         const val KEY_RUNTIME_MODE = "runtime_mode"
         const val KEY_TUN_IMPLEMENTATION = "tun_implementation"
         const val KEY_IPV6_ENABLED = "ipv6_enabled"

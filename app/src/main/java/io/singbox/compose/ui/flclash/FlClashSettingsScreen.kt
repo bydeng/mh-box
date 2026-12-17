@@ -45,6 +45,8 @@ import io.singbox.compose.data.AppNetworking
 import io.singbox.compose.data.AppProxyMode
 import io.singbox.compose.data.ConfigBuilder
 import io.singbox.compose.data.DnsDefaults
+import io.singbox.compose.data.DnsOverrideSettings
+import io.singbox.compose.ui.DnsOverrideForm
 import io.singbox.compose.data.RuntimeMode
 import io.singbox.compose.data.ThemeMode
 import io.singbox.compose.data.TunImplementation
@@ -389,9 +391,10 @@ internal fun FlClashSettingsScreen(
             initialDirectDns = snapshot.settings.directDns,
             initialRemoteDns = snapshot.settings.remoteDns,
             initialOverride = snapshot.settings.dnsOverrideEnabled,
+            initialConfig = snapshot.settings.dnsOverrideConfig,
             onDismiss = { dialog = null },
-            onApply = { direct, remote, override ->
-                callbacks.onDnsSettings(direct, remote)
+            onApply = { config, override ->
+                callbacks.onDnsOverrideConfig(config)
                 callbacks.onDnsOverrideEnabled(override)
                 dialog = null
             },
@@ -543,25 +546,20 @@ private fun FlClashDnsDialog(
     initialDirectDns: String,
     initialRemoteDns: String,
     initialOverride: Boolean,
+    initialConfig: DnsOverrideSettings,
     onDismiss: () -> Unit,
-    onApply: (String, String, Boolean) -> Unit,
+    onApply: (DnsOverrideSettings, Boolean) -> Unit,
 ) {
-    var directDns by remember { mutableStateOf(initialDirectDns) }
-    var remoteDns by remember { mutableStateOf(initialRemoteDns) }
+    var config by remember { mutableStateOf(initialConfig) }
     var overrideDns by remember { mutableStateOf(initialOverride) }
-    val directError = ConfigBuilder.dnsValidationError(directDns)
-    val remoteError = if (remoteDns.isBlank()) {
-        "请输入远程 DNS 地址"
-    } else {
-        ConfigBuilder.dnsValidationError(remoteDns)
-    }
+    val validationError = if (overrideDns) config.validationError() else null
     FlClashDialog(
         title = "DNS 设置",
         onDismissRequest = onDismiss,
         confirmText = "保存",
-        confirmEnabled = !overrideDns || directError == null && remoteError == null,
-        onConfirm = { onApply(directDns, remoteDns, overrideDns) },
-        infoText = "默认使用外部配置的 DNS；开启后将由内置智能 DNS 覆写导入配置。",
+        confirmEnabled = validationError == null,
+        onConfirm = { onApply(config, overrideDns) },
+        infoText = "按 Clash Verge Rev 表单覆写导入配置的 dns 与 hosts；关闭时使用外部配置。",
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -573,40 +571,10 @@ private fun FlClashDnsDialog(
             )
             Switch(checked = overrideDns, onCheckedChange = { overrideDns = it })
         }
-        Spacer(Modifier.height(9.dp))
-        OutlinedTextField(
-            value = directDns,
-            onValueChange = { directDns = it },
-            enabled = overrideDns,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("直连 DNS") },
-            placeholder = { Text(DnsDefaults.DIRECT_DNS) },
-            singleLine = true,
-            shape = RoundedCornerShape(FlClashDimens.CardCorner),
-            isError = directError != null,
-            supportingText = if (directError != null) {
-                { Text(directError) }
-            } else {
-                null
-            },
-        )
-        Spacer(Modifier.height(9.dp))
-        OutlinedTextField(
-            value = remoteDns,
-            onValueChange = { remoteDns = it },
-            enabled = overrideDns,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("远程 DNS") },
-            placeholder = { Text(DnsDefaults.REMOTE_DNS) },
-            singleLine = true,
-            shape = RoundedCornerShape(FlClashDimens.CardCorner),
-            isError = remoteError != null,
-            supportingText = if (remoteError != null) {
-                { Text(remoteError) }
-            } else {
-                null
-            },
-        )
+        if (validationError != null) {
+            Text(validationError, color = MaterialTheme.colorScheme.error)
+        }
+        DnsOverrideForm(config, overrideDns) { config = it }
     }
 }
 

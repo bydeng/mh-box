@@ -159,7 +159,7 @@ iptables:
 `
 	normalized, err := PrepareProfile(
 		imported, home, 42, 2080, 19097, "generated-secret", true, false, false,
-		false, "", "", "gvisor",
+		false, "", "gvisor",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +199,7 @@ dns:
 `
 	preserved, err := PrepareProfile(
 		imported, home, 1, 2080, 19097, "secret", false, false, false,
-		false, "https://223.5.5.5/dns-query", "https://8.8.8.8/dns-query", "gvisor",
+		false, "", "gvisor",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -207,17 +207,32 @@ dns:
 	if !strings.Contains(preserved, "dns.example") {
 		t.Fatalf("DNS override was off but imported DNS was replaced:\n%s", preserved)
 	}
+	overrideJSON := `{
+	  "dns": {
+	    "enable": true,
+	    "listen": ":53",
+	    "enhanced-mode": "fake-ip",
+	    "fake-ip-range": "198.18.0.1/16",
+	    "ipv6": true,
+	    "nameserver": ["https://8.8.8.8/dns-query"],
+	    "default-nameserver": ["223.6.6.6"],
+	    "proxy-server-nameserver": ["223.6.6.6"],
+	    "fallback": [],
+	    "respect-rules": true
+	  },
+	  "hosts": {"router.local": "192.168.1.1"}
+	}`
 	overridden, err := PrepareProfile(
 		imported, home, 1, 2080, 19097, "secret", false, false, false,
-		true, "https://223.5.5.5/dns-query", "https://8.8.8.8/dns-query", "gvisor",
+		true, overrideJSON, "gvisor",
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, expected := range []string{
-		"https://8.8.8.8/dns-query#manual",
-		"sbc-dns-cn",
-		"sbc-dns-fake-cn",
+		"https://8.8.8.8/dns-query",
+		"respect-rules: true",
+		"router.local: 192.168.1.1",
 	} {
 		if !strings.Contains(overridden, expected) {
 			t.Errorf("built-in DNS override does not contain %q:\n%s", expected, overridden)
@@ -236,7 +251,7 @@ func TestPrepareProfileAcceptsReviewedRuleAnchorMetadata(t *testing.T) {
 	}
 	normalized, err := PrepareProfile(
 		string(content), home, 1, 2080, 19097, "secret", true, false, false,
-		false, "", "", "gvisor",
+		false, "", "gvisor",
 	)
 	if err != nil {
 		t.Fatalf("reviewed YAML anchor metadata was rejected: %v", err)
@@ -256,7 +271,7 @@ rules:
 `
 	normalized, err := PrepareProfile(
 		content, t.TempDir(), 1, 2080, 19097, "secret", true, false, false,
-		false, "", "", "mips",
+		false, "", "mips",
 	)
 	if err != nil {
 		t.Fatalf("mips TUN stack was rejected: %v", err)

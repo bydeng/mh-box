@@ -8,7 +8,7 @@ import org.junit.Test
 class SubscriptionMergerTest {
     @Test
     fun removesStaleSubscriptionNodesAndPreservesMetadata() {
-        val old = profile("old-id", "old.example.com", favorite = true, latency = 88)
+        val old = profile("old-id", "old.example.com", latency = 88)
         val stale = profile("stale-id", "stale.example.com")
         val group = SubscriptionGroup(
             id = "group-1",
@@ -29,7 +29,6 @@ class SubscriptionMergerTest {
         assertEquals(1, result.profiles.size)
         val merged = result.profiles.single()
         assertEquals("old-id", merged.id)
-        assertTrue(merged.favorite)
         assertEquals(88, merged.latencyMs)
         assertEquals("group-1", merged.subscriptionId)
         assertTrue(result.profiles.none { it.host == "stale.example.com" })
@@ -37,16 +36,15 @@ class SubscriptionMergerTest {
     }
 
     @Test
-    fun preservesFavoriteWhenSubscriptionRotatesLinkParameters() {
+    fun preservesMetadataWhenSubscriptionRotatesLinkParameters() {
         val group = SubscriptionGroup(
             id = "group-1",
             name = "机场",
             url = "https://example.com/sub",
         )
         val old = profile(
-            id = "favorite-id",
+            id = "preserved-id",
             host = "edge.example.com",
-            favorite = true,
             latency = 42,
             sourceUri = "vless://uuid@edge.example.com:443?token=old#Tokyo-01",
             name = "Tokyo 01",
@@ -67,15 +65,13 @@ class SubscriptionMergerTest {
             now = 1000,
         ).profiles.single()
 
-        assertEquals("favorite-id", merged.id)
-        assertTrue(merged.favorite)
+        assertEquals("preserved-id", merged.id)
         assertEquals(42, merged.latencyMs)
     }
 
     private fun profile(
         id: String,
         host: String,
-        favorite: Boolean = false,
         latency: Int? = null,
         sourceUri: String? = null,
         name: String = host,
@@ -86,7 +82,6 @@ class SubscriptionMergerTest {
         host = host,
         port = 1080,
         outbound = "{}",
-        favorite = favorite,
         latencyMs = latency,
         sourceUri = sourceUri,
         subscriptionId = "group-1",

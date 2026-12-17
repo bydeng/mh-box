@@ -76,7 +76,7 @@ private sealed interface ProxyListEntry {
 fun RoutingScreen(
     snapshot: UiSnapshot,
     onSelectProxy: (group: String, proxy: String) -> Unit,
-    onRefresh: () -> Unit,
+    onTestGroup: (group: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val groupsState by ProxyGroupsBus.state.collectAsStateWithLifecycle()
@@ -126,11 +126,14 @@ fun RoutingScreen(
                     },
                     actions = {
                         HeaderCapsuleButton(
-                            text = "刷新",
-                            onClick = onRefresh,
+                            text = "测速",
+                            onClick = {
+                                expandedGroupName?.let(onTestGroup)
+                            },
                             enabled = connection.status == VpnStatus.CONNECTED &&
+                                expandedGroupName != null &&
                                 !groupsState.loading,
-                            iconRes = R.drawable.ic_sync,
+                            iconRes = R.drawable.ic_speed,
                         )
                     },
                 )
@@ -256,43 +259,30 @@ private fun ProxyGroupHeader(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
+            ProxyGroupIcon(
+                icon = group.icon,
                 modifier = Modifier.size(42.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    ProxyGroupIcon(group.icon)
-                }
-            }
-            Column(
+            )
+            Text(
+                group.name,
                 modifier = Modifier
                     .weight(1f)
                     .padding(horizontal = 11.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(
-                    group.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    ProxyTypeBadge(group.type)
-                    Text(
-                        group.selected.ifBlank { "自动选择" },
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = semantic.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            ProxyTypeBadge(group.type)
+            Spacer(Modifier.width(7.dp))
+            Text(
+                group.selected.ifBlank { "自动选择" },
+                style = MaterialTheme.typography.labelMedium,
+                color = semantic.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.width(7.dp))
             Surface(
                 modifier = Modifier.size(30.dp),
                 shape = CircleShape,
@@ -321,28 +311,31 @@ private fun ProxyGroupHeader(
 }
 
 @Composable
-private fun ProxyGroupIcon(icon: String?) {
+private fun ProxyGroupIcon(
+    icon: String?,
+    modifier: Modifier = Modifier,
+) {
     if (icon.isNullOrBlank()) {
-        ProxyGroupFallbackIcon()
+        ProxyGroupFallbackIcon(modifier)
         return
     }
     SubcomposeAsyncImage(
         model = icon,
         contentDescription = null,
-        modifier = Modifier.size(25.dp),
+        modifier = modifier,
         contentScale = ContentScale.Fit,
-        loading = { ProxyGroupFallbackIcon() },
-        error = { ProxyGroupFallbackIcon() },
+        loading = { ProxyGroupFallbackIcon(Modifier.fillMaxSize()) },
+        error = { ProxyGroupFallbackIcon(Modifier.fillMaxSize()) },
         success = { SubcomposeAsyncImageContent() },
     )
 }
 
 @Composable
-private fun ProxyGroupFallbackIcon() {
+private fun ProxyGroupFallbackIcon(modifier: Modifier = Modifier) {
     Icon(
         painterResource(R.drawable.ic_page_routing),
         contentDescription = null,
-        modifier = Modifier.size(22.dp),
+        modifier = modifier.padding(8.dp),
         tint = MaterialTheme.colorScheme.primary,
     )
 }

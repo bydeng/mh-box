@@ -23,8 +23,7 @@ internal object MihomoNative {
         allowLan: Boolean,
         ipv6: Boolean,
         overrideDns: Boolean,
-        directDns: String,
-        remoteDns: String,
+        dnsOverrideJson: String,
         stack: String,
     ): String = invoke(
         "prepareProfile",
@@ -41,7 +40,6 @@ internal object MihomoNative {
             Boolean::class.javaPrimitiveType!!,
             String::class.java,
             String::class.java,
-            String::class.java,
         ),
         config,
         home,
@@ -53,8 +51,7 @@ internal object MihomoNative {
         allowLan,
         ipv6,
         overrideDns,
-        directDns,
-        remoteDns,
+        dnsOverrideJson,
         stack,
     ) as String
 

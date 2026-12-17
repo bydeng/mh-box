@@ -307,7 +307,6 @@ internal fun FlClashProxiesScreen(
                     profile = profile,
                     selected = profile.id == snapshot.selectedProfileId,
                     onClick = { callbacks.onSelectProfile(profile.id) },
-                    onFavorite = { callbacks.onFavorite(profile.id, !profile.favorite) },
                     onMore = { detailProfile = profile },
                 )
             } else {
@@ -315,7 +314,6 @@ internal fun FlClashProxiesScreen(
                     profile = profile,
                     selected = profile.id == snapshot.selectedProfileId,
                     onClick = { callbacks.onSelectProfile(profile.id) },
-                    onFavorite = { callbacks.onFavorite(profile.id, !profile.favorite) },
                     onMore = { detailProfile = profile },
                 )
             }
@@ -350,12 +348,6 @@ internal fun FlClashProxiesScreen(
                     "${profile.type.label} · ${profile.host}:${profile.port}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    if (profile.favorite) "已收藏" else "未收藏",
-                    modifier = Modifier.padding(top = 4.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Row(
@@ -474,7 +466,6 @@ private fun FlClashProxyCard(
     profile: ProxyProfile,
     selected: Boolean,
     onClick: () -> Unit,
-    onFavorite: () -> Unit,
     onMore: () -> Unit,
 ) {
     val colors = FlClashColors
@@ -597,26 +588,6 @@ private fun FlClashProxyCard(
                     }
                 }
             }
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onFavorite),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painterResource(
-                        if (profile.favorite) R.drawable.ic_star else R.drawable.ic_star_outline,
-                    ),
-                    contentDescription = if (profile.favorite) "取消收藏" else "收藏",
-                    tint = if (profile.favorite) {
-                        MaterialTheme.colorScheme.tertiary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(15.dp),
-                )
-            }
         }
     }
 }
@@ -627,7 +598,6 @@ private fun FlClashProxyListCard(
     profile: ProxyProfile,
     selected: Boolean,
     onClick: () -> Unit,
-    onFavorite: () -> Unit,
     onMore: () -> Unit,
 ) {
     val colors = FlClashColors
@@ -740,26 +710,6 @@ private fun FlClashProxyListCard(
                         }
                     }
                 }
-            }
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onFavorite),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painterResource(
-                        if (profile.favorite) R.drawable.ic_star else R.drawable.ic_star_outline,
-                    ),
-                    contentDescription = if (profile.favorite) "取消收藏" else "收藏",
-                    tint = if (profile.favorite) {
-                        MaterialTheme.colorScheme.tertiary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(16.dp),
-                )
             }
         }
     }

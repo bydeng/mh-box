@@ -6,6 +6,7 @@
 package mobile
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -174,8 +175,7 @@ func PrepareProfile(
 	allowLan bool,
 	ipv6 bool,
 	overrideDns bool,
-	directDns string,
-	remoteDns string,
+	dnsOverrideJSON string,
 	stack string,
 ) (string, error) {
 	if controllerPort < 1 || controllerPort > 65535 {
@@ -254,7 +254,7 @@ func PrepareProfile(
 		delete(dns, "fake-ip-range6")
 	}
 	if overrideDns {
-		if err = applyBuiltInDns(root, directDns, remoteDns, ipv6); err != nil {
+		if err = applyDnsOverride(root, dnsOverrideJSON, ipv6); err != nil {
 			return "", err
 		}
 	} else if originalDns != nil {
@@ -326,6 +326,33 @@ func PrepareProfile(
 		return "", err
 	}
 	return string(normalized), nil
+}
+
+func applyDnsOverride(root map[string]any, rawJSON string, ipv6 bool) error {
+	var payload struct {
+		DNS   map[string]any `json:"dns"`
+		Hosts map[string]any `json:"hosts"`
+	}
+	if err := json.Unmarshal([]byte(rawJSON), &payload); err != nil {
+		return fmt.Errorf("decode DNS override: %w", err)
+	}
+	if payload.DNS == nil {
+		return errors.New("DNS override does not contain a dns mapping")
+	}
+	payload.DNS["enable"] = true
+	payload.DNS["ipv6"] = ipv6
+	// Android supplies DNS through the VpnService/TUN portal. Never bind the
+	// desktop listen address from the Clash Verge form on the device.
+	delete(payload.DNS, "listen")
+	if !ipv6 {
+		delete(payload.DNS, "fake-ip-range6")
+	}
+	root["dns"] = payload.DNS
+	if payload.Hosts == nil {
+		payload.Hosts = map[string]any{}
+	}
+	root["hosts"] = payload.Hosts
+	return nil
 }
 
 func documentRoot(document *yaml.Node) *yaml.Node {

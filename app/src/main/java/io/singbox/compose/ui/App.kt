@@ -85,7 +85,6 @@ private enum class AppTab(
     @DrawableRes val iconRes: Int,
 ) {
     HOME("首页", R.drawable.ic_nav_home),
-    NODES("配置", R.drawable.ic_nav_nodes),
     CONNECTIONS("连接", R.drawable.ic_nav_connections),
     ROUTING("代理", R.drawable.ic_nav_routing),
     SETTINGS("设置", R.drawable.ic_nav_settings),
@@ -96,8 +95,6 @@ fun SingBoxApp(
     snapshot: UiSnapshot,
     connection: VpnConnectionState,
     actions: AppUiActions,
-    openNodesRequested: Boolean,
-    onOpenNodesHandled: () -> Unit,
 ) {
     var tab by remember { mutableStateOf(AppTab.HOME) }
     var fullConfigImportRequest by remember { mutableIntStateOf(0) }
@@ -119,13 +116,6 @@ fun SingBoxApp(
 
     BackHandler(enabled = tab != AppTab.HOME) {
         tab = tabHistory.removeLastOrNull() ?: AppTab.HOME
-    }
-
-    LaunchedEffect(openNodesRequested) {
-        if (openNodesRequested) {
-            navigateTo(AppTab.NODES)
-            onOpenNodesHandled()
-        }
     }
 
     Box(
@@ -195,27 +185,20 @@ fun SingBoxApp(
                                     scope.launch {
                                         snackbar.showSnackbar("请先导入并启用一个 mihomo 配置")
                                     }
-                                    navigateTo(AppTab.NODES)
+                                    fullConfigImportRequest++
                                 } else {
                                     actions.onStartConnection()
                                 }
                             },
-                            onOpenNodes = { navigateTo(AppTab.NODES) },
                             onOpenRouting = { navigateTo(AppTab.ROUTING) },
-                            onSelectProfile = actions.onSelectProfile,
-                            onFavorite = actions.onFavorite,
-                            onUpdateAllSubscriptions = actions.onUpdateAllSubscriptions,
-                        )
-                        AppTab.NODES -> NodesScreen(
-                            snapshot = snapshot,
-                            externalProfiles = {
+                            onImportConfig = { fullConfigImportRequest++ },
+                            configList = {
                                 ExternalMihomoProfilesList(
                                     snapshot = snapshot,
                                     actions = actions,
                                     openImportRequest = fullConfigImportRequest,
                                 )
                             },
-                            onOpenExternalImport = { fullConfigImportRequest++ },
                         )
                         AppTab.CONNECTIONS -> ConnectionsScreen(
                             connection = connection,
@@ -227,8 +210,8 @@ fun SingBoxApp(
                             onSelectProxy = { group, proxy ->
                                 ServiceController.selectProxy(context, group, proxy)
                             },
-                            onRefresh = {
-                                ServiceController.refreshProxyGroups(context)
+                            onTestGroup = { group ->
+                                ServiceController.testProxyGroup(context, group)
                             },
                         )
                         AppTab.SETTINGS -> SettingsScreen(
@@ -242,6 +225,7 @@ fun SingBoxApp(
                             onBlockedWifi = actions.onBlockedWifi,
                             onDnsSettings = actions.onDnsSettings,
                             onDnsOverrideEnabled = actions.onDnsOverrideEnabled,
+                            onDnsOverrideConfig = actions.onDnsOverrideConfig,
                             onRuntimeMode = actions.onRuntimeMode,
                             onTunMode = actions.onTunMode,
                             onIpv6 = actions.onIpv6,
