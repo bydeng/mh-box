@@ -39,7 +39,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val persistence = SerialActor<AppPersistenceCommand>(
         scope = persistenceScope,
-        onError = { error -> Log.e(TAG, "Persist state failed", error) },
+        onError = { error ->
+            Log.e(TAG, "Persist state failed", error)
+            synchronized(stateLock) {
+                mutableSnapshot.value = mutableSnapshot.value.copy(
+                    dataRecoveryMessage = "保存失败，原数据未确认写入：${error.message ?: "存储错误"}",
+                )
+            }
+        },
         handler = { command -> repository.applyPersistence(command) },
     )
 

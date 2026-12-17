@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
 class QuickToggleTileService : TileService() {
@@ -94,8 +95,10 @@ class QuickToggleTileService : TileService() {
     }
 
     @SuppressLint("StartActivityAndCollapseDeprecated")
-    private fun launchInApp() {
-        val intent = TunnelStartCoordinator(this).externalStartIntent()
+    private suspend fun launchInApp() {
+        val intent = withContext(Dispatchers.IO) {
+            TunnelStartCoordinator(this@QuickToggleTileService).externalStartIntent()
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startActivityAndCollapse(
                 PendingIntent.getActivity(

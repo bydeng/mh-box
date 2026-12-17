@@ -230,6 +230,8 @@ private class DefaultNetworkClient(
     private suspend fun open(request: HttpRequestSpec): HttpURLConnection {
         var url = parseHttpsUrl(request.url, initial = true)
         enforceAllowedHost(url, request.allowedRedirectHosts, initial = true)
+        val initialHost = url.host.lowercase()
+        val initialPort = url.port
         repeat(request.maxRedirects + 1) { redirect ->
             currentCoroutineContext().ensureActive()
             val connection = try {
@@ -241,7 +243,14 @@ private class DefaultNetworkClient(
                     setRequestProperty("Accept", request.accept)
                     setRequestProperty("User-Agent", request.userAgent)
                     request.headers.forEach { (name, value) ->
-                        setRequestProperty(name, value)
+                        val sensitive = name.equals("Authorization", true) ||
+                            name.equals("Proxy-Authorization", true) ||
+                            name.equals("Cookie", true)
+                        val sameOrigin = url.host.equals(initialHost, true) &&
+                            url.port == initialPort
+                        if (!sensitive || sameOrigin) {
+                            setRequestProperty(name, value)
+                        }
                     }
                 }
             } catch (error: Exception) {

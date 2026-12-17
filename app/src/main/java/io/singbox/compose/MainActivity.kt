@@ -35,6 +35,8 @@ import io.singbox.compose.ui.AppUiActions
 import io.singbox.compose.ui.MorandiTheme
 import io.singbox.compose.ui.SingBoxApp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
     private val viewModel by viewModels<AppViewModel>()
@@ -181,7 +183,9 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-        window.decorView.post { requestQuickTileIfNeeded() }
+        window.decorView.post {
+            lifecycleScope.launch { requestQuickTileIfNeeded() }
+        }
         handleExternalStart(intent)
     }
 
@@ -336,8 +340,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestQuickTileIfNeeded() {
-        if (viewModel.snapshot.value.settings.quickTileRequested) return
+    private suspend fun requestQuickTileIfNeeded() {
+        val current = viewModel.snapshot.filter { it.initialized }.first()
+        if (current.settings.quickTileRequested) return
         QuickToggleTileService.requestAdd(this) {
             viewModel.markQuickTileRequested()
         }

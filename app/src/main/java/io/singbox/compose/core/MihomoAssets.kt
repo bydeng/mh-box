@@ -3,33 +3,65 @@ package io.singbox.compose.core
 import android.content.Context
 import io.singbox.compose.BuildConfig
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** Installs immutable mihomo rule snapshots into the engine home. */
 internal object MihomoAssets {
-    fun ensure(context: Context): File {
+    private val lock = Any()
+
+    fun ensure(context: Context): File = synchronized(lock) {
         val home = File(context.filesDir, "mihomo").apply { mkdirs() }
         val rules = File(home, "rules").apply { mkdirs() }
         val marker = File(rules, ".version")
         val expected = "${BuildConfig.VERSION_NAME}:${BuildConfig.CORE_SHA256}"
-        if (marker.isFile && marker.readText() == expected && allPresent(rules)) return home
+        if (marker.isFile && marker.readText() == expected && allPresent(rules)) {
+            return@synchronized home
+        }
         assets.forEach { (asset, target) ->
             val destination = File(rules, target)
             destination.parentFile?.mkdirs()
             val temporary = File(destination.parentFile, "${destination.name}.part")
             context.assets.open(asset).use { input ->
-                temporary.outputStream().use(input::copyTo)
+                FileOutputStream(temporary).use { output ->
+                    input.copyTo(output)
+                    output.flush()
+                    output.fd.sync()
+                }
             }
-            if (!temporary.renameTo(destination)) {
-                destination.delete()
-                check(temporary.renameTo(destination)) { "无法安装离线规则 ${destination.name}" }
-            }
+            moveAtomically(temporary, destination)
         }
-        marker.writeText(expected)
+        val markerTemporary = File(rules, ".version.part")
+        FileOutputStream(markerTemporary).use { output ->
+            output.write(expected.toByteArray(Charsets.UTF_8))
+            output.flush()
+            output.fd.sync()
+        }
+        moveAtomically(markerTemporary, marker)
         return home
     }
 
     private fun allPresent(rules: File): Boolean =
         assets.values.all { File(rules, it).let { file -> file.isFile && file.length() > 0 } }
+
+    private fun moveAtomically(source: File, target: File) {
+        try {
+            Files.move(
+                source.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(
+                source.toPath(),
+                target.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        }
+    }
 
     private val assets: Map<String, String> = mapOf(
         "geodata/GeoSite.dat" to "GeoSite.dat",

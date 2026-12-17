@@ -99,6 +99,40 @@ class HttpFetcherTest {
     }
 
     @Test
+    fun stripsCredentialsOnCrossOriginRedirect() = runBlocking {
+        val connections = mutableListOf<FakeHttpConnection>()
+        val client = HttpFetcher.create { url ->
+            val redirected = url.host == "origin.example.test"
+            FakeHttpConnection(
+                url = url,
+                responseCode = if (redirected) 302 else 200,
+                body = if (redirected) ByteArray(0) else "ok".toByteArray(),
+                headers = if (redirected) {
+                    mapOf("Location" to "https://cdn.example.test/file")
+                } else {
+                    emptyMap()
+                },
+            ).also(connections::add)
+        }
+
+        client.getText(
+            request(
+                url = "https://origin.example.test/start",
+                headers = mapOf(
+                    "Authorization" to "Bearer secret",
+                    "Cookie" to "session=secret",
+                    "X-Trace" to "kept",
+                ),
+            ),
+        )
+
+        assertEquals("Bearer secret", connections[0].getRequestProperty("Authorization"))
+        assertEquals(null, connections[1].getRequestProperty("Authorization"))
+        assertEquals(null, connections[1].getRequestProperty("Cookie"))
+        assertEquals("kept", connections[1].getRequestProperty("X-Trace"))
+    }
+
+    @Test
     fun rejectsResponseAboveDeclaredOrStreamingLimit() = runBlocking {
         val declaredClient = HttpFetcher.create { url ->
             FakeHttpConnection(

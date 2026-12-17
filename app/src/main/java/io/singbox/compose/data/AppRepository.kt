@@ -2,6 +2,7 @@ package io.singbox.compose.data
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.SharedPreferences
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.AtomicMoveNotSupportedException
@@ -15,7 +16,9 @@ class AppRepository(private val context: Context) {
     private val preferences =
         context.getSharedPreferences("singbox_compose", Context.MODE_PRIVATE)
 
-    fun load(): UiSnapshot {
+    fun load(): UiSnapshot = synchronized(STORAGE_LOCK) { loadLocked() }
+
+    private fun loadLocked(): UiSnapshot {
         val recoveryIssues = mutableListOf<String>()
         val profilesLoaded = readJsonArray(KEY_PROFILES, ProxyProfile::fromJson)
         val profiles = profilesLoaded.items
@@ -43,7 +46,7 @@ class AppRepository(private val context: Context) {
                 .putString(KEY_DIRECT_DNS, storedDirectDns ?: DnsDefaults.DIRECT_DNS)
                 .putString(KEY_REMOTE_DNS, storedRemoteDns ?: DnsDefaults.REMOTE_DNS)
                 .putInt(KEY_DNS_POLICY_VERSION, DnsDefaults.POLICY_VERSION)
-                .commit()
+                .commitDurably()
         }
         var appProxyMode = enumValue(
             preferences.getString(KEY_APP_PROXY_MODE, AppProxyMode.INCLUDE.name),
@@ -63,7 +66,7 @@ class AppRepository(private val context: Context) {
                 .putString(KEY_APP_PROXY_MODE, appProxyMode.name)
                 .putString(KEY_APP_PACKAGES, JSONArray(appPackages.toList()).toString())
                 .putInt(KEY_APP_PROXY_POLICY_VERSION, ProxyAppDefaults.POLICY_VERSION)
-                .commit()
+                .commitDurably()
         }
         val settings = AppSettings(
             themeMode = enumValue(
@@ -141,14 +144,14 @@ class AppRepository(private val context: Context) {
             ?.takeIf { id -> mihomoProfiles.any { it.id == id } }
             ?: mihomoProfiles.firstOrNull()?.id
         if (savedMihomoSelection != mihomoSelection) {
-            preferences.edit().putString(KEY_SELECTED_MIHOMO_PROFILE, mihomoSelection).commit()
+            preferences.edit().putString(KEY_SELECTED_MIHOMO_PROFILE, mihomoSelection).commitDurably()
         }
         val savedSelection = preferences.getString(KEY_SELECTED_PROFILE, null)
         val selection = savedSelection?.takeIf { id -> profiles.any { it.id == id } }
             ?: profiles.firstOrNull()?.id
 
         if (savedSelection != selection) {
-            preferences.edit().putString(KEY_SELECTED_PROFILE, selection).commit()
+            preferences.edit().putString(KEY_SELECTED_PROFILE, selection).commitDurably()
         }
         val subscriptionName = preferences.getString(KEY_SUBSCRIPTION_NAME, null)
             ?.trim()
@@ -173,27 +176,27 @@ class AppRepository(private val context: Context) {
     fun saveProfiles(profiles: List<ProxyProfile>) {
         val array = JSONArray()
         profiles.forEach { array.put(it.toJson()) }
-        preferences.edit().putString(KEY_PROFILES, array.toString()).commit()
+        preferences.edit().putString(KEY_PROFILES, array.toString()).commitDurably()
     }
 
     fun saveSelected(id: String?) {
-        preferences.edit().putString(KEY_SELECTED_PROFILE, id).commit()
+        preferences.edit().putString(KEY_SELECTED_PROFILE, id).commitDurably()
     }
 
     fun saveSubscriptionName(name: String) {
-        preferences.edit().putString(KEY_SUBSCRIPTION_NAME, name).commit()
+        preferences.edit().putString(KEY_SUBSCRIPTION_NAME, name).commitDurably()
     }
 
     fun saveSubscriptions(subscriptions: List<SubscriptionGroup>) {
         val array = JSONArray()
         subscriptions.forEach { array.put(it.toJson()) }
-        preferences.edit().putString(KEY_SUBSCRIPTIONS, array.toString()).commit()
+        preferences.edit().putString(KEY_SUBSCRIPTIONS, array.toString()).commitDurably()
     }
 
     fun saveMihomoProfile(
         summary: MihomoProfileSummary,
         yaml: String,
-    ) {
+    ) = synchronized(STORAGE_LOCK) {
         require(validProfileId(summary.id)) { "配置 ID 格式无效" }
         val target = mihomoProfileFile(summary)
         writeTextDurably(target, yaml)
@@ -218,7 +221,7 @@ class AppRepository(private val context: Context) {
         id: String,
         profiles: List<MihomoProfileSummary>,
         selectedId: String?,
-    ) {
+    ) = synchronized(STORAGE_LOCK) {
         if (validProfileId(id)) {
             mihomoProfilesFolder()
                 .listFiles()
@@ -240,7 +243,7 @@ class AppRepository(private val context: Context) {
     fun saveMihomoProfiles(
         profiles: List<MihomoProfileSummary>,
         selectedId: String?,
-    ) {
+    ) = synchronized(STORAGE_LOCK) {
         commitMihomoProfiles(profiles, selectedId)
         pruneMihomoProfileFiles(profiles)
     }
@@ -254,7 +257,7 @@ class AppRepository(private val context: Context) {
         preferences.edit()
             .putString(KEY_MIHOMO_PROFILES, array.toString())
             .putString(KEY_SELECTED_MIHOMO_PROFILE, selectedId)
-            .commit()
+            .commitDurably()
     }
 
     fun saveSettings(settings: AppSettings) {
@@ -275,7 +278,7 @@ class AppRepository(private val context: Context) {
             .putString(KEY_TUN_IMPLEMENTATION, settings.tunImplementation.name)
             .putBoolean(KEY_IPV6_ENABLED, settings.ipv6Enabled)
             .putString(KEY_NODE_SORT_ORDER, settings.nodeSortOrder.name)
-            .commit()
+            .commitDurably()
     }
 
     fun saveRouting(routing: RoutingSettings) {
@@ -287,32 +290,32 @@ class AppRepository(private val context: Context) {
             .putBoolean(KEY_GOOGLE_PLAY, routing.googlePlay)
             .putBoolean(KEY_CHINA_DOMAINS, routing.chinaDomains)
             .putBoolean(KEY_CHINA_IP, routing.chinaIp)
-            .commit()
+            .commitDurably()
     }
 
     fun saveCustomRules(rules: List<CustomRouteRule>) {
         val array = JSONArray()
         rules.forEach { array.put(it.toJson()) }
-        preferences.edit().putString(KEY_CUSTOM_RULES, array.toString()).commit()
+        preferences.edit().putString(KEY_CUSTOM_RULES, array.toString()).commitDurably()
     }
 
     fun loadBlockedWifiSsids(): Set<String> = readStringSet(KEY_BLOCKED_WIFI)
 
     @SuppressLint("ApplySharedPref")
-    fun issueInternalStartToken(): String {
+    fun issueInternalStartToken(): String = synchronized(STORAGE_LOCK) {
         val token = UUID.randomUUID().toString()
-        preferences.edit().putString(KEY_INTERNAL_START_TOKEN, token).commit()
-        return token
+        preferences.edit().putString(KEY_INTERNAL_START_TOKEN, token).commitDurably()
+        return@synchronized token
     }
 
     @SuppressLint("ApplySharedPref")
-    fun consumeInternalStartToken(token: String): Boolean {
+    fun consumeInternalStartToken(token: String): Boolean = synchronized(STORAGE_LOCK) {
         val valid = token.isNotBlank() &&
             preferences.getString(KEY_INTERNAL_START_TOKEN, null) == token
         if (valid) {
-            preferences.edit().remove(KEY_INTERNAL_START_TOKEN).commit()
+            preferences.edit().remove(KEY_INTERNAL_START_TOKEN).commitDurably()
         }
-        return valid
+        return@synchronized valid
     }
 
     fun saveActiveService(
@@ -324,7 +327,7 @@ class AppRepository(private val context: Context) {
             .putString(KEY_ACTIVE_SERVICE_CONFIG, config)
             .putString(KEY_ACTIVE_SERVICE_NODE, nodeName)
             .putBoolean(KEY_ACTIVE_SERVICE_EXTERNAL, externalMihomo)
-            .commit()
+            .commitDurably()
     }
 
     fun loadActiveService(): ActiveServiceRecord? {
@@ -353,7 +356,7 @@ class AppRepository(private val context: Context) {
             .remove(KEY_ACTIVE_SERVICE_CONFIG)
             .remove(KEY_ACTIVE_SERVICE_NODE)
             .remove(KEY_ACTIVE_SERVICE_EXTERNAL)
-            .commit()
+            .commitDurably()
     }
 
     private fun reconcileBuiltInRules(
@@ -377,7 +380,7 @@ class AppRepository(private val context: Context) {
             .putString(KEY_CUSTOM_RULES, array.toString())
             .putInt(KEY_BUILTIN_RULES_VERSION, BuiltInRuleCatalog.VERSION)
             .remove(KEY_BUILTIN_RULES_INITIALIZED)
-            .commit()
+            .commitDurably()
         return migrated
     }
 
@@ -603,7 +606,12 @@ class AppRepository(private val context: Context) {
         }
     }
 
+    private fun SharedPreferences.Editor.commitDurably() {
+        check(commit()) { "SharedPreferences 持久化失败" }
+    }
+
     private companion object {
+        val STORAGE_LOCK = Any()
         const val KEY_PROFILES = "profiles"
         const val KEY_SELECTED_PROFILE = "selected_profile"
         const val KEY_SUBSCRIPTION_NAME = "subscription_name"

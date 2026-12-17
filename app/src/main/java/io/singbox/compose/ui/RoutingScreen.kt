@@ -160,7 +160,7 @@ fun RoutingScreen(
                         message = if (connection.status == VpnStatus.CONNECTED) {
                             "正在读取导入配置的代理组…"
                         } else {
-                            "连接后显示导入配置中的策略组和节点。可在“配置”页管理完整 mihomo 配置。"
+                            "连接后显示导入配置中的策略组和节点。可在首页配置列表管理完整 mihomo 配置。"
                         },
                         isError = false,
                     )
