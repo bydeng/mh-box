@@ -238,9 +238,8 @@ private fun ProxyGroupHeader(
 ) {
     val semantic = AppSemanticColors
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(15.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.84f),
         border = BorderStroke(
@@ -390,12 +389,9 @@ private fun ProxyOptionCard(
 ) {
     val semantic = AppSemanticColors
     Surface(
-        modifier = modifier
-            .height(62.dp)
-            .clickable(
-                enabled = selectable && !option.selected,
-                onClick = onClick,
-            ),
+        onClick = onClick,
+        enabled = selectable && !option.selected,
+        modifier = modifier.height(62.dp),
         shape = RoundedCornerShape(12.dp),
         color = if (option.selected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.84f)
