@@ -79,6 +79,7 @@ class MihomoVpnService : VpnService() {
     private var activeRawConfig = ""
     private var activeNodeName = ""
     private var activeExternalMihomo = false
+    private var activeProfileId: String? = null
     private var controllerPort = 0
     private var controllerSecret = ""
     private var proxyGroupOrder: List<String> = emptyList()
@@ -211,6 +212,11 @@ class MihomoVpnService : VpnService() {
         } else {
             rawConfig
         }
+        activeProfileId = if (externalMihomo && persistedConfig.startsWith(ACTIVE_PROFILE_PREFIX)) {
+            persistedConfig.removePrefix(ACTIVE_PROFILE_PREFIX).takeIf(String::isNotBlank)
+        } else {
+            null
+        }
         repository.saveActiveService(persistedConfig, nodeName, externalMihomo)
         ConnectionStateBus.setConnecting(nodeName)
         startInForeground()
@@ -332,6 +338,7 @@ class MihomoVpnService : VpnService() {
             ConnectionStateBus.setConnected(nodeName)
             VpnNotification.update(this)
             startWifiGuard()
+            restoreProxySelections(activeProfileId)
             startControllerPolling()
             refreshClashRuleCount()
         } catch (cancelled: CancellationException) {
@@ -545,10 +552,43 @@ class MihomoVpnService : VpnService() {
                 path = "/proxies/$encodedGroup",
                 body = JSONObject().put("name", proxy).toString(),
             )
+            activeProfileId?.let { profileId ->
+                repository.saveNodeSelection(profileId, group, proxy)
+            }
             refreshProxyGroups()
         }.onFailure {
             ProxyGroupsBus.failure(it.message?.takeIf(String::isNotBlank) ?: "切换节点失败")
         }
+    }
+
+    private suspend fun restoreProxySelections(profileId: String?) {
+        val selections = profileId?.let(repository::loadNodeSelections).orEmpty()
+        if (selections.isEmpty()) return
+        var pending = selections.entries.toList()
+        repeat(3) { attempt ->
+            if (pending.isEmpty()) return
+            pending = pending.filter { (group, proxy) ->
+                try {
+                    val encodedGroup = URLEncoder.encode(group, StandardCharsets.UTF_8.name())
+                        .replace("+", "%20")
+                    controllerRequest(
+                        method = "PUT",
+                        path = "/proxies/$encodedGroup",
+                        body = JSONObject().put("name", proxy).toString(),
+                    )
+                    false
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    if (attempt == 2) {
+                        Log.w(TAG, "Restore proxy selection failed for group ${group.take(24)}")
+                    }
+                    true
+                }
+            }
+            if (pending.isNotEmpty()) delay(150L * (attempt + 1))
+        }
+        runCatching { refreshProxyGroups() }
     }
 
     private suspend fun testProxyGroup(group: String) {
@@ -852,6 +892,7 @@ class MihomoVpnService : VpnService() {
         activeRawConfig = ""
         activeNodeName = ""
         activeExternalMihomo = false
+        activeProfileId = null
         previousConnections.clear()
         connectionEvents.clear()
         ConnectionsBus.clear()

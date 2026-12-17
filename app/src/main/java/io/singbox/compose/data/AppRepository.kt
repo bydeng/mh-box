@@ -222,6 +222,7 @@ class AppRepository(private val context: Context) {
         profiles: List<MihomoProfileSummary>,
         selectedId: String?,
     ) = synchronized(STORAGE_LOCK) {
+        removeNodeSelections(id)
         if (validProfileId(id)) {
             mihomoProfilesFolder()
                 .listFiles()
@@ -349,6 +350,39 @@ class AppRepository(private val context: Context) {
             .takeIf { it.startsWith("@mihomo-profile:") }
             ?.removePrefix("@mihomo-profile:")
             ?.takeIf { it.isNotBlank() }
+    }
+
+    fun loadNodeSelections(profileId: String): Map<String, String> {
+        if (!validProfileId(profileId)) return emptyMap()
+        return NodeSelectionCodec.decode(preferences.getString(KEY_NODE_SELECTIONS, "{}"))
+            .get(profileId)
+            .orEmpty()
+    }
+
+    fun saveNodeSelection(profileId: String, group: String, proxy: String) {
+        if (!validProfileId(profileId) || group.isBlank() || proxy.isBlank()) return
+        synchronized(STORAGE_LOCK) {
+            val all = NodeSelectionCodec.decode(
+                preferences.getString(KEY_NODE_SELECTIONS, "{}"),
+            ).toMutableMap()
+            all[profileId] = all[profileId].orEmpty().toMutableMap().apply {
+                put(group, proxy)
+            }
+            preferences.edit()
+                .putString(KEY_NODE_SELECTIONS, NodeSelectionCodec.encode(all))
+                .commitDurably()
+        }
+    }
+
+    private fun removeNodeSelections(profileId: String) {
+        val all = NodeSelectionCodec.decode(
+            preferences.getString(KEY_NODE_SELECTIONS, "{}"),
+        ).toMutableMap()
+        if (all.remove(profileId) != null) {
+            preferences.edit()
+                .putString(KEY_NODE_SELECTIONS, NodeSelectionCodec.encode(all))
+                .commitDurably()
+        }
     }
 
     fun clearActiveService() {
@@ -650,5 +684,6 @@ class AppRepository(private val context: Context) {
         const val KEY_ACTIVE_SERVICE_CONFIG = "active_service_config"
         const val KEY_ACTIVE_SERVICE_NODE = "active_service_node"
         const val KEY_ACTIVE_SERVICE_EXTERNAL = "active_service_external"
+        const val KEY_NODE_SELECTIONS = "node_selections"
     }
 }

@@ -94,6 +94,7 @@ internal fun HomeConfigurationCard(
                     "配置",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
                     if (selected != null) {
@@ -408,6 +409,7 @@ internal fun ConfigurationManagerScreen(
                     "配置",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
                     "导入、更新和启用完整 mihomo 配置",
