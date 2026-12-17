@@ -241,6 +241,7 @@ private fun ProxyGroupHeader(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(15.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.84f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             1.dp,
             if (expanded) {
@@ -268,6 +269,7 @@ private fun ProxyGroupHeader(
                 Text(
                     group.name,
                     style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.5.sp),
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
