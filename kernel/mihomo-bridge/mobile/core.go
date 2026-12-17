@@ -155,6 +155,12 @@ func PrepareProfile(
 	if root == nil {
 		return "", errors.New("mihomo profile is empty")
 	}
+	// YAML authors commonly keep reusable provider anchors under the top-level
+	// "rule-anchor" key. Aliases have already been expanded by yaml.Unmarshal;
+	// the key itself is UI/template metadata and has no mihomo runtime meaning.
+	// It is widely emitted by Clash Verge and rule generators, so removing this
+	// one reviewed metadata key is safe while all real unknown fields stay strict.
+	delete(root, "rule-anchor")
 
 	// Only the app-controlled mixed listener and an authenticated loopback
 	// controller may be opened by an imported profile.

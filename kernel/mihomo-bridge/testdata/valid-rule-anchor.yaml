@@ -1,0 +1,23 @@
+rule-anchor:
+  domain-provider: &domain-provider
+    type: http
+    behavior: domain
+    format: mrs
+proxies:
+  - name: "fixture"
+    type: socks5
+    server: "example.com"
+    port: 1080
+proxy-groups:
+  - name: "proxy"
+    type: select
+    proxies: ["fixture"]
+rule-providers:
+  fixture:
+    <<: *domain-provider
+    url: "https://example.com/fixture.mrs"
+    path: "rules/fixture.mrs"
+    interval: 86400
+rules:
+  - "RULE-SET,fixture,proxy"
+  - "MATCH,DIRECT"

@@ -200,6 +200,24 @@ dns:
 	}
 }
 
+func TestPrepareProfileAcceptsReviewedRuleAnchorMetadata(t *testing.T) {
+	home := t.TempDir()
+	content, err := os.ReadFile(filepath.Join("..", "testdata", "valid-rule-anchor.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	normalized, err := PrepareProfile(
+		string(content), home, 1, 2080, 19097, "secret", true, false, false,
+		false, "", "", "gvisor",
+	)
+	if err != nil {
+		t.Fatalf("reviewed YAML anchor metadata was rejected: %v", err)
+	}
+	if strings.Contains(normalized, "rule-anchor") {
+		t.Fatalf("template-only rule-anchor leaked into runtime config:\n%s", normalized)
+	}
+}
+
 func TestPinnedMihomoRejectsUnknownReference(t *testing.T) {
 	home := t.TempDir()
 	content, err := os.ReadFile(filepath.Join("..", "testdata", "invalid-reference.yaml"))
