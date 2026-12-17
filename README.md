@@ -9,6 +9,8 @@ mihomo YAML 配置，并只额外注入一条内置 YouTube QUIC 阻断规则。
 - 在首页右上角点击导入配置文件图标，输入完整 Clash/mihomo YAML 的 HTTPS 链接。
 - 下载后先由锁定版本的 mihomo 解析器严格校验，再原子保存原始配置。
 - 可保存多个完整配置并按 Clash Verge 的方式启用、更新或删除。
+- 每个配置的策略组节点选择单独持久化，并在内核重新启动后、界面显示连接成功前
+  自动恢复。
 - 代理、策略组、规则、规则提供者、嗅探和 DNS 均由导入配置决定。
 - 内置 `mhbox-youtube` 使用随包 `geosite-youtube.mrs`，拒绝 YouTube 的
   UDP/443 QUIC，并始终排在配置中的 YouTube 规则之前，使流量回退到 TCP。
@@ -24,7 +26,9 @@ Android 适配层只接管运行环境所必需的内容：Mixed 端口、仅回
 悄悄删除。
 
 应用内更新采用完整 Release 流程：检查最新 GitHub Release、探测和切换加速线路、
-下载 APK、校验包名/版本/签名后调起系统安装。更新源只指向 `bydeng/mh-box`。
+下载 APK、校验包名/版本/签名后通过 Android `PackageInstaller` 会话安装；安装前会
+停止正在运行的 VPN，覆盖失败时展示系统返回的具体原因。更新源只指向
+`bydeng/mh-box`。
 项目独立使用 `MHBOX_SIGNING_KEYSTORE_BASE64` 和 `MHBOX_SIGNING_PASSWORD`；
 没有这两项密钥时，工作流只上传带调试签名的 Debug APK，不发布正式 Release。
 
@@ -40,6 +44,7 @@ Android 适配层只接管运行环境所必需的内容：Mixed 端口、仅回
 - bootstrap 与代理节点域名解析只使用直连 IP，不再使用可能与 Android 虚拟 DNS
   形成回环的 `system`；
 - DNS 对话框提供“恢复默认”，恢复防泄露默认值且保留外部配置的原始 DNS；
+- DNS 配置保存后，如果连接正在运行会自动重建代理使新配置立即生效；
 - VPN 启用 FakeIP；关闭 IPv6 时同时设置 `ipv6: false`、移除 IPv6 FakeIP 范围，
   并在主规则最前加入 `IP-CIDR,::/0,REJECT`。Android 仍捕获 IPv6 路由，避免绕过 VPN。
 

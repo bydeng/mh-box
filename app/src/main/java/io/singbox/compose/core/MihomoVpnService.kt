@@ -109,6 +109,7 @@ class MihomoVpnService : VpnService() {
             ServiceController.ACTION_RESTART,
             ServiceController.ACTION_START,
             -> {
+                val action = intent.action
                 val config = intent.getStringExtra(ServiceController.EXTRA_CONFIG)
                 if (config.isNullOrBlank()) {
                     failAndStop("没有可用的 mihomo 配置")
@@ -119,7 +120,13 @@ class MihomoVpnService : VpnService() {
                     ServiceController.EXTRA_EXTERNAL_MIHOMO,
                     false,
                 )
-                if (coreStarted && config == activeRawConfig && external == activeExternalMihomo) {
+                if (shouldSkipTunnelStart(
+                        action = action,
+                        coreStarted = coreStarted,
+                        sameConfig = config == activeRawConfig,
+                        sameExternalMode = external == activeExternalMihomo,
+                    )
+                ) {
                     return START_STICKY
                 }
                 queueStart(config, nodeName, external)
@@ -212,7 +219,9 @@ class MihomoVpnService : VpnService() {
         } else {
             rawConfig
         }
-        activeProfileId = if (externalMihomo && persistedConfig.startsWith(ACTIVE_PROFILE_PREFIX)) {
+        val requestedProfileId = if (externalMihomo &&
+            persistedConfig.startsWith(ACTIVE_PROFILE_PREFIX)
+        ) {
             persistedConfig.removePrefix(ACTIVE_PROFILE_PREFIX).takeIf(String::isNotBlank)
         } else {
             null
@@ -227,7 +236,13 @@ class MihomoVpnService : VpnService() {
                 if (!isCurrentRequest(request)) return@withLock
                 shutdownCore()
                 if (!isCurrentRequest(request)) return@withLock
-                startCore(rawConfig, nodeName, externalMihomo, request)
+                startCore(
+                    rawConfig = rawConfig,
+                    nodeName = nodeName,
+                    externalMihomo = externalMihomo,
+                    request = request,
+                    profileId = requestedProfileId,
+                )
             }
         }
     }
@@ -240,7 +255,12 @@ class MihomoVpnService : VpnService() {
         nodeName: String,
         externalMihomo: Boolean,
         request: Long,
+        profileId: String?,
     ) {
+        // shutdownCore() clears the previous active profile ID before this
+        // start. Keep the ID carried by the start request so saved node
+        // selections can be replayed as soon as the controller is ready.
+        activeProfileId = profileId
         try {
             val snapshot = repository.load()
             val settings = snapshot.settings
@@ -334,11 +354,11 @@ class MihomoVpnService : VpnService() {
             controllerPort = runtime.clashApiPort
             controllerSecret = runtime.clashApiSecret
             AppNetworking.setMixedProxyPort(settings.proxyPort)
+            restoreProxySelections(profileId)
             coreStarted = true
             ConnectionStateBus.setConnected(nodeName)
             VpnNotification.update(this)
             startWifiGuard()
-            restoreProxySelections(activeProfileId)
             startControllerPolling()
             refreshClashRuleCount()
         } catch (cancelled: CancellationException) {
@@ -812,6 +832,7 @@ class MihomoVpnService : VpnService() {
                 val raw = activeRawConfig
                 val name = activeNodeName
                 val external = activeExternalMihomo
+                val profileId = activeProfileId
                 shutdownCore()
                 val result = runCatching { CacheManager.clear(applicationContext) }
                     .onFailure { errorMessage = it.message ?: it.javaClass.simpleName }
@@ -821,7 +842,7 @@ class MihomoVpnService : VpnService() {
                     bytesFreed = result.bytesFreed
                 }
                 if (resume && request == lifecycleRequest.get() && desiredRunning.get()) {
-                    startCore(raw, name, external, request)
+                    startCore(raw, name, external, request, profileId)
                 }
             }
             receiver?.send(
@@ -985,6 +1006,16 @@ class MihomoVpnService : VpnService() {
 }
 
 internal const val ACTIVE_PROFILE_PREFIX = "@mihomo-profile:"
+
+internal fun shouldSkipTunnelStart(
+    action: String?,
+    coreStarted: Boolean,
+    sameConfig: Boolean,
+    sameExternalMode: Boolean,
+): Boolean = action == ServiceController.ACTION_START &&
+    coreStarted &&
+    sameConfig &&
+    sameExternalMode
 
 internal fun proxyDelayPath(
     proxy: String,

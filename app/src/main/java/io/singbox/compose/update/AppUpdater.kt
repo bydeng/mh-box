@@ -3,17 +3,21 @@ package io.singbox.compose.update
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.core.content.FileProvider
 import io.singbox.compose.BuildConfig
+import io.singbox.compose.core.ConnectionStateBus
+import io.singbox.compose.core.ServiceController
+import io.singbox.compose.core.VpnStatus
 import io.singbox.compose.data.HttpFetcher
 import io.singbox.compose.data.HttpRequestSpec
 import io.singbox.compose.data.NetworkHttpStatusException
 import io.singbox.compose.data.NetworkTimeoutException
 import java.io.File
+import java.io.FileInputStream
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -268,16 +272,53 @@ class AppUpdater(private val context: Context) {
         } ?: Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
     }
 
-    fun installIntent(apk: File): Intent {
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apk,
-        )
-        return Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, APK_MIME_TYPE)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    suspend fun install(apk: File): Unit = withContext(Dispatchers.IO) {
+        require(apk.isFile) { "更新 APK 已不存在，请重新下载" }
+        val archiveIdentity = readApkIdentity(apk)
+        val installedIdentity = readInstalledIdentity()
+        UpdateSecurity.validateInstallCompatibility(archiveIdentity, installedIdentity)
+        val status = ConnectionStateBus.state.value.status
+        if (status == VpnStatus.CONNECTED || status == VpnStatus.CONNECTING) {
+            ServiceController.stop(context.applicationContext)
+        }
+
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(
+            PackageInstaller.SessionParams.MODE_FULL_INSTALL,
+        ).apply {
+            setSize(apk.length())
+        }
+        val sessionId = installer.createSession(params)
+        UpdateInstallBus.start(sessionId)
+        val session = installer.openSession(sessionId)
+        var committed = false
+        try {
+            FileInputStream(apk).use { input ->
+                session.openWrite("base.apk", 0L, apk.length()).use { output ->
+                    input.copyTo(output, DEFAULT_BUFFER_SIZE)
+                    session.fsync(output)
+                }
+            }
+            val callback = UpdateInstallReceiver.callback(
+                context.applicationContext,
+                sessionId,
+            )
+            session.commit(callback.intentSender)
+            committed = true
+        } catch (cancelled: CancellationException) {
+            UpdateInstallBus.fail(sessionId, "安装已取消")
+            throw cancelled
+        } catch (failure: Exception) {
+            UpdateInstallBus.fail(
+                sessionId,
+                failure.message?.takeIf(String::isNotBlank) ?: "无法启动系统安装会话",
+            )
+            throw failure
+        } finally {
+            if (!committed) {
+                runCatching { session.abandon() }
+            }
+            runCatching { session.close() }
         }
     }
 
@@ -339,7 +380,6 @@ class AppUpdater(private val context: Context) {
         const val LATEST_RELEASES_URL =
             "https://api.github.com/repos/bydeng/mh-box/releases?per_page=30"
         private const val UPDATE_DIRECTORY = "updates"
-        private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 30_000
         private const val PROBE_TIMEOUT_MS = 8_000

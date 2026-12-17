@@ -167,13 +167,22 @@ internal object UpdateSecurity {
         expectedVersion: String,
     ) {
         require(stableVersion.matches(expectedVersion)) { "更新版本格式无效" }
+        validateInstallCompatibility(archive, installed)
+    }
+
+    fun validateInstallCompatibility(
+        archive: ApkIdentity,
+        installed: ApkIdentity,
+    ) {
         require(archive.packageName == installed.packageName) { "下载文件的包名不匹配" }
         require(archive.versionCode > installed.versionCode) { "下载的 APK 版本不高于当前版本" }
         require(
             installed.signerHashes.isNotEmpty() &&
                 archive.signerHashes.isNotEmpty() &&
                 installed.signerHashes == archive.signerHashes,
-        ) { "APK 签名与当前版本不一致，无法覆盖安装" }
+        ) {
+            "APK 签名与当前安装不一致，无法覆盖安装；如当前是调试版或旧签名版，请备份后卸载再安装正式版"
+        }
     }
 
     fun isSafeArchiveEntryName(name: String): Boolean {

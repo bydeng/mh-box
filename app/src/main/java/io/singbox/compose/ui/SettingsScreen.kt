@@ -63,9 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,6 +93,8 @@ import io.singbox.compose.update.MAX_CUSTOM_UPDATE_ACCELERATORS
 import io.singbox.compose.update.UpdateAccelerator
 import io.singbox.compose.update.UpdateAcceleratorStore
 import io.singbox.compose.update.UpdateEndpointResult
+import io.singbox.compose.update.UpdateInstallBus
+import io.singbox.compose.update.UpdateInstallPhase
 import io.singbox.compose.update.appendCustomUpdateAccelerator
 import io.singbox.compose.update.updateEndpointFetchOrder
 import io.singbox.compose.update.updateEndpointCandidates
@@ -112,8 +112,7 @@ fun SettingsScreen(
     onConfirmAppListAccess: () -> Unit,
     onBlockedWifi: (Set<String>) -> Unit,
     onDnsSettings: (String, String) -> Unit,
-    onDnsOverrideEnabled: (Boolean) -> Unit,
-    onDnsOverrideConfig: (DnsOverrideSettings) -> Unit,
+    onDnsOverride: (DnsOverrideSettings, Boolean) -> Unit,
     onRuntimeMode: (RuntimeMode) -> Unit,
     onTunMode: (TunImplementation) -> Unit,
     onIpv6: (Boolean) -> Unit,
@@ -421,8 +420,7 @@ fun SettingsScreen(
             initialConfig = snapshot.settings.dnsOverrideConfig,
             onDismiss = { showDns = false },
             onApply = { config, override ->
-                onDnsOverrideConfig(config)
-                onDnsOverrideEnabled(override)
+                onDnsOverride(config, override)
                 showDns = false
             },
         )
@@ -1084,8 +1082,9 @@ private fun UpdateDialog(
     var activeEndpointName by remember { mutableStateOf<String?>(null) }
     var downloadedApk by remember { mutableStateOf<File?>(null) }
     var pendingInstall by remember { mutableStateOf<File?>(null) }
-    var installerLaunched by remember { mutableStateOf(false) }
+    var installing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val installStatus by UpdateInstallBus.state.collectAsStateWithLifecycle()
     var probeTargetUrl by remember {
         mutableStateOf(AppUpdater.LATEST_RELEASE_URL)
     }
@@ -1094,14 +1093,47 @@ private fun UpdateDialog(
             initialCandidates.map { UpdateEndpointResult(it) },
         )
     }
+    LaunchedEffect(Unit) {
+        UpdateInstallBus.clear()
+    }
+    LaunchedEffect(installStatus) {
+        when (installStatus.phase) {
+            UpdateInstallPhase.SUCCEEDED -> {
+                installing = false
+                error = null
+                downloadedApk = null
+                progress = null
+            }
+            UpdateInstallPhase.FAILED -> {
+                installing = false
+                error = installStatus.message ?: "系统安装失败"
+            }
+            else -> Unit
+        }
+    }
+    fun startInstallSession(apk: File) {
+        if (installing) return
+        installing = true
+        error = null
+        scope.launch {
+            try {
+                updater.install(apk)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: "无法启动系统安装"
+            } finally {
+                installing = false
+            }
+        }
+    }
     val installPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) {
         val apk = pendingInstall
         pendingInstall = null
         if (apk != null && updater.canInstallPackages()) {
-            installerLaunched = true
-            context.startActivity(updater.installIntent(apk))
+            startInstallSession(apk)
         } else {
             error = "请允许 mh-box 安装未知应用后再试"
         }
@@ -1110,25 +1142,11 @@ private fun UpdateDialog(
     fun install(apk: File) {
         error = null
         if (updater.canInstallPackages()) {
-            installerLaunched = true
-            context.startActivity(updater.installIntent(apk))
+            startInstallSession(apk)
         } else {
             pendingInstall = apk
             installPermissionLauncher.launch(updater.installPermissionIntent())
         }
-    }
-
-    val lifecycleOwner = LocalLifecycleOwner.current
-    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && installerLaunched) {
-                installerLaunched = false
-                downloadedApk = null
-                checkRequest += 1
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     fun refreshAfterAcceleratorChange() {
@@ -1220,6 +1238,7 @@ private fun UpdateDialog(
     val confirmText = when {
         checking -> "检查中"
         downloading -> "下载中"
+        installing -> "准备安装"
         downloadedApk != null -> "安装更新"
         update != null && probing -> "检测中"
         update != null && selectedEndpointId != null && !selectedEndpointAvailable -> "所选线路不可用"
@@ -1228,7 +1247,7 @@ private fun UpdateDialog(
         else -> "重新检查"
     }
     val confirmEnabled = when {
-        checking || downloading -> false
+        checking || downloading || installing -> false
         downloadedApk != null -> true
         update != null -> !probing && availableEndpointCount > 0 && selectedEndpointAvailable
         else -> !probing
@@ -2234,7 +2253,7 @@ private fun DnsSettingsDialog(
     SecondaryDialog(
         title = "DNS 设置",
         onDismissRequest = onDismiss,
-        infoText = "按 Clash Verge Rev 的 DNS 覆写表单生成 mihomo 原生 DNS 配置。默认关闭并完整保留外部配置的 DNS；开启后替代外部 dns 与 hosts。Android 的 DNS 监听由 VpnService/TUN 接管。",
+        infoText = "按 Clash Verge Rev 的 DNS 覆写表单生成 mihomo 原生 DNS 配置。默认关闭并完整保留外部配置的 DNS；开启后替代外部 dns 与 hosts。保存时若 VPN 正在运行会自动重启使设置立即生效。",
         confirmEnabled = validationError == null,
         contentScrollable = true,
         onConfirm = { onApply(config, overrideDns) },

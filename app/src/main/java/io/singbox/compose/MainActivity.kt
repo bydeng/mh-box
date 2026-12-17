@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
     private val startCoordinator by lazy { TunnelStartCoordinator(this) }
     private var pendingStart: StartRequest? = null
     private var configBuildInFlight = false
+    private var restartQueued = false
 
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -138,15 +139,18 @@ class MainActivity : ComponentActivity() {
                             },
                             onDnsSettings = { direct, remote ->
                                 viewModel.setDnsSettings(direct, remote)
-                                markRestartRequiredIfActive()
+                                lifecycleScope.launch {
+                                    viewModel.awaitPersistence()
+                                    restartVpnNow()
+                                }
                             },
-                            onDnsOverrideEnabled = {
-                                viewModel.setDnsOverrideEnabled(it)
-                                markRestartRequiredIfActive()
-                            },
-                            onDnsOverrideConfig = {
-                                viewModel.setDnsOverrideConfig(it)
-                                markRestartRequiredIfActive()
+                            onDnsOverride = { config, enabled ->
+                                viewModel.setDnsOverrideConfig(config)
+                                viewModel.setDnsOverrideEnabled(enabled)
+                                lifecycleScope.launch {
+                                    viewModel.awaitPersistence()
+                                    restartVpnNow()
+                                }
                             },
                             onRuntimeMode = {
                                 viewModel.setRuntimeMode(it)
@@ -243,15 +247,24 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun restartVpnNow() {
-        if (configBuildInFlight) return
+        if (configBuildInFlight) {
+            restartQueued = true
+            return
+        }
         val status = ConnectionStateBus.state.value.status
+        if (status != io.singbox.compose.core.VpnStatus.CONNECTED &&
+            status != io.singbox.compose.core.VpnStatus.CONNECTING
+        ) {
+            viewModel.clearConnectionRestart()
+            return
+        }
         configBuildInFlight = true
         lifecycleScope.launch {
             try {
                 prepareStartOrReportError()?.let { request ->
-                    if (
-                        status == io.singbox.compose.core.VpnStatus.CONNECTED ||
-                        status == io.singbox.compose.core.VpnStatus.CONNECTING
+                    val current = ConnectionStateBus.state.value.status
+                    if (current == io.singbox.compose.core.VpnStatus.CONNECTED ||
+                        current == io.singbox.compose.core.VpnStatus.CONNECTING
                     ) {
                         ServiceController.restart(
                             this@MainActivity,
@@ -264,6 +277,10 @@ class MainActivity : ComponentActivity() {
                 }
             } finally {
                 configBuildInFlight = false
+                if (restartQueued) {
+                    restartQueued = false
+                    restartVpnNow()
+                }
             }
         }
     }
