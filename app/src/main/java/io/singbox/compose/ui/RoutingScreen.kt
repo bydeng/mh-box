@@ -1,7 +1,6 @@
 package io.singbox.compose.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -33,11 +31,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -69,7 +62,6 @@ private sealed interface ProxyListEntry {
     data class OptionRow(
         val group: ProxyGroupState,
         val option: ProxyOptionState,
-        val isLast: Boolean,
     ) : ProxyListEntry {
         override val key: String = "row:${group.name}:${option.name}"
     }
@@ -101,12 +93,11 @@ fun RoutingScreen(
             val expanded = group.name == expandedGroupName
             add(ProxyListEntry.GroupHeader(group, expanded))
             if (expanded) {
-                group.options.forEachIndexed { index, option ->
+                group.options.forEach { option ->
                     add(
                         ProxyListEntry.OptionRow(
                             group = group,
                             option = option,
-                            isLast = index == group.options.lastIndex,
                         ),
                     )
                 }
@@ -198,7 +189,6 @@ fun RoutingScreen(
                     is ProxyListEntry.OptionRow -> ProxyOptionRow(
                         group = entry.group,
                         option = entry.option,
-                        isLast = entry.isLast,
                         onSelectProxy = onSelectProxy,
                         modifier = Modifier
                             .padding(horizontal = AppDimens.ScreenHorizontal),
@@ -416,62 +406,18 @@ private fun ProxyTypeBadge(type: String) {
 private fun ProxyOptionRow(
     group: ProxyGroupState,
     option: ProxyOptionState,
-    isLast: Boolean,
     onSelectProxy: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val connectorColor = MaterialTheme.colorScheme.primary.copy(
-        alpha = if (option.selected) 0.62f else 0.34f,
-    )
-    Row(
+    ProxyOptionCard(
+        option = option,
+        selectable = group.selectable,
+        onClick = { onSelectProxy(group.name, option.name) },
         modifier = modifier
-            .height(51.dp)
+            .padding(top = 3.dp)
+            .padding(start = 18.dp)
             .fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Canvas(
-            modifier = Modifier
-                .width(48.dp)
-                .fillMaxHeight(),
-        ) {
-            // Match the YouTube reply-thread geometry: the rail sits under
-            // the parent group icon's center and each child joins it through
-            // a rounded quarter-turn rather than a square T-junction.
-            val trunkX = 27.dp.toPx()
-            val branchY = 27.dp.toPx()
-            val curveRadius = 11.dp.toPx()
-            val stroke = 1.5.dp.toPx()
-            drawLine(
-                color = connectorColor,
-                start = Offset(trunkX, 0f),
-                end = Offset(trunkX, if (isLast) branchY else size.height),
-                strokeWidth = stroke,
-                cap = StrokeCap.Butt,
-            )
-            val branch = Path().apply {
-                moveTo(trunkX, branchY - curveRadius)
-                quadraticTo(trunkX, branchY, trunkX + curveRadius, branchY)
-                lineTo(size.width, branchY)
-            }
-            drawPath(
-                path = branch,
-                color = connectorColor,
-                style = Stroke(
-                    width = stroke,
-                    cap = StrokeCap.Butt,
-                    join = StrokeJoin.Round,
-                ),
-            )
-        }
-        ProxyOptionCard(
-            option = option,
-            selectable = group.selectable,
-            onClick = { onSelectProxy(group.name, option.name) },
-            modifier = Modifier
-                .weight(1f)
-                .padding(top = 3.dp),
-        )
-    }
+    )
 }
 
 @Composable
