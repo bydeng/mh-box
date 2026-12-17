@@ -38,6 +38,11 @@ Android 生命周期内安全运行，会明确拒绝，而不是悄悄删除。
 可选 DNS 的 `.mrs` 来源、用途和校验值见
 [`docs/MIHOMO_RULE_MAPPING.md`](docs/MIHOMO_RULE_MAPPING.md)。
 
+应用同时随包提供经 SHA-256 锁定的 `GeoSite.dat`。包含 `GEOSITE` 规则的外部
+配置会直接使用离线数据库完成导入校验和启动，不会在内核中等待默认 90 秒的
+地理数据库下载。更新快照使用 `scripts/update-geodata.sh`，摘要变化时必须先
+重新审核。
+
 ## 内核与桥接
 
 - mihomo `v1.19.35`

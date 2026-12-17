@@ -24,6 +24,29 @@ func TestPinnedMihomoAcceptsNativeConfigAndOfflineMrs(t *testing.T) {
 	}
 }
 
+func TestBundledGeoSiteValidatesGeoSiteRulesOffline(t *testing.T) {
+	home := t.TempDir()
+	geoSite, err := os.ReadFile(filepath.Join("..", "..", "..", "app", "src", "main", "assets", "geodata", "GeoSite.dat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(home, "GeoSite.dat"), geoSite, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := `proxies:
+  - {name: fixture, type: socks5, server: example.com, port: 1080}
+proxy-groups:
+  - {name: proxy, type: select, proxies: [fixture]}
+rules:
+  - GEOSITE,google-cn,proxy
+  - GEOSITE,cn,DIRECT
+  - MATCH,proxy
+`
+	if _, err = parse(config, home); err != nil {
+		t.Fatalf("bundled GeoSite.dat could not validate GEOSITE rules: %v", err)
+	}
+}
+
 func TestEngineStartsServesControllerAndStops(t *testing.T) {
 	mixedPort := freeLocalPort(t)
 	controllerPort := freeLocalPort(t)

@@ -33,3 +33,9 @@ The complete mapping, source paths and SHA-256 digests are recorded in
 `docs/MIHOMO_RULE_MAPPING.md`. These bundled snapshots are used only by the
 optional built-in intelligent DNS override; normal operation uses whatever
 providers the imported mihomo profile declares.
+
+The bundled `app/src/main/assets/geodata/GeoSite.dat` snapshot is the
+`geosite.dat` asset published by `MetaCubeX/meta-rules-dat`, pinned by
+SHA-256 `efc67820c087c8ab64add55bb659ae8dc539692f799304d817d5a2fc3298937b`.
+It lets imported profiles containing `GEOSITE` rules validate and start
+offline without waiting for the core's 90-second geodata download timeout.

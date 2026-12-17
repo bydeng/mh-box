@@ -32,6 +32,7 @@ internal object MihomoAssets {
         assets.values.all { File(rules, it).let { file -> file.isFile && file.length() > 0 } }
 
     private val assets: Map<String, String> = mapOf(
+        "geodata/GeoSite.dat" to "GeoSite.dat",
         "rules/mrs/geosite-category-ads-all.mrs" to "mrs/geosite-category-ads-all.mrs",
         "rules/mrs/geosite-cn.mrs" to "mrs/geosite-cn.mrs",
         "rules/mrs/geoip-cn.mrs" to "mrs/geoip-cn.mrs",

@@ -30,8 +30,11 @@ import io.singbox.compose.core.MihomoAssets
 import io.singbox.compose.data.ConfigRuntimeValues
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -252,31 +255,47 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun validateImportedMihomo(
         yaml: String,
         settings: AppSettings,
-    ) = withContext(Dispatchers.IO) {
-        val runtime = ConfigRuntimeValues.create(settings.proxyPort)
-        val home = MihomoAssets.ensure(getApplication())
-        MihomoNative.prepareProfile(
-            config = yaml,
-            home = home.absolutePath,
-            // Config parsing does not open the descriptor. A non-zero
-            // placeholder validates the VPN-specific native structure; the
-            // service replaces it with VpnService.Builder.establish().
-            tunFd = 1,
-            proxyPort = settings.proxyPort,
-            controllerPort = runtime.clashApiPort,
-            secret = runtime.clashApiSecret,
-            vpnMode = settings.runtimeMode == io.singbox.compose.data.RuntimeMode.VPN,
-            allowLan = settings.allowLan,
-            ipv6 = settings.ipv6Enabled,
-            overrideDns = settings.dnsOverrideEnabled,
-            directDns = settings.directDns,
-            remoteDns = settings.remoteDns,
-            stack = when (settings.tunImplementation) {
-                io.singbox.compose.data.TunImplementation.GVISOR -> "gvisor"
-                io.singbox.compose.data.TunImplementation.SYSTEM -> "system"
-                io.singbox.compose.data.TunImplementation.MIXED -> "mixed"
-            },
-        )
+    ) {
+        val home = withContext(Dispatchers.IO) { MihomoAssets.ensure(getApplication()) }
+        // Keep the blocking native call in the ViewModel's supervisor scope so
+        // a timeout can release the import dialog even if a third-party
+        // provider URL ignores cancellation. The orphaned native call is
+        // bounded by mihomo's own download timeout and cannot replace app
+        // state when it eventually returns.
+        val validation = viewModelScope.async(Dispatchers.IO) {
+            val runtime = ConfigRuntimeValues.create(settings.proxyPort)
+            MihomoNative.prepareProfile(
+                config = yaml,
+                home = home.absolutePath,
+                // Config parsing does not open the descriptor. A non-zero
+                // placeholder validates the VPN-specific native structure; the
+                // service replaces it with VpnService.Builder.establish().
+                tunFd = 1,
+                proxyPort = settings.proxyPort,
+                controllerPort = runtime.clashApiPort,
+                secret = runtime.clashApiSecret,
+                vpnMode = settings.runtimeMode == io.singbox.compose.data.RuntimeMode.VPN,
+                allowLan = settings.allowLan,
+                ipv6 = settings.ipv6Enabled,
+                overrideDns = settings.dnsOverrideEnabled,
+                directDns = settings.directDns,
+                remoteDns = settings.remoteDns,
+                stack = when (settings.tunImplementation) {
+                    io.singbox.compose.data.TunImplementation.GVISOR -> "gvisor"
+                    io.singbox.compose.data.TunImplementation.SYSTEM -> "system"
+                    io.singbox.compose.data.TunImplementation.MIXED -> "mixed"
+                },
+            )
+        }
+        try {
+            withTimeout(IMPORT_VALIDATION_TIMEOUT_MS) { validation.await() }
+        } catch (timeout: TimeoutCancellationException) {
+            validation.cancel()
+            throw IllegalStateException(
+                "配置校验超时（30 秒）。外部资源可能无法访问，请稍后重试",
+                timeout,
+            )
+        }
     }
 
     fun updateLatencies(values: Map<String, Int>) {
@@ -537,5 +556,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
         const val TAG = "AppViewModel"
+        const val IMPORT_VALIDATION_TIMEOUT_MS = 30_000L
     }
 }
