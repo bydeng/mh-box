@@ -252,9 +252,9 @@ func stopLocked() error {
 	return nil
 }
 
-// ProxyGroupOrder returns policy groups in the order their first actual rule
-// references them. Groups not directly referenced by a rule follow in profile
-// order, with manual Selector groups first among those remaining.
+// ProxyGroupOrder presents groups in a stable, rule-oriented order:
+// manual selectors, rule-referenced functional groups in actual rule order,
+// region groups, remaining support groups, and catch-all groups last.
 func ProxyGroupOrder() string {
 	lifecycle.Lock()
 	defer lifecycle.Unlock()
@@ -265,39 +265,173 @@ func ProxyGroupOrder() string {
 func computeProxyGroupOrder(configText string, cfg *config.Config) []string {
 	var document struct {
 		ProxyGroups []struct {
-			Name string `yaml:"name"`
-			Type string `yaml:"type"`
+			Name    string   `yaml:"name"`
+			Type    string   `yaml:"type"`
+			Proxies []string `yaml:"proxies"`
 		} `yaml:"proxy-groups"`
+		Rules []string `yaml:"rules"`
 	}
 	if err := yaml.Unmarshal([]byte(configText), &document); err != nil {
 		return nil
 	}
-	order := make([]string, 0, len(document.ProxyGroups))
-	seen := map[string]bool{}
-	knownGroups := make(map[string]bool, len(document.ProxyGroups))
+	groups := make(map[string]struct {
+		kind    string
+		proxies []string
+	}, len(document.ProxyGroups))
 	for _, group := range document.ProxyGroups {
-		knownGroups[group.Name] = true
+		groups[group.Name] = struct {
+			kind    string
+			proxies []string
+		}{kind: group.Type, proxies: group.Proxies}
 	}
+	fallback := make(map[string]bool)
+	for _, raw := range document.Rules {
+		parts := strings.Split(raw, ",")
+		if len(parts) < 2 {
+			continue
+		}
+		kind := strings.ToUpper(strings.TrimSpace(parts[0]))
+		if kind != "MATCH" && kind != "FINAL" {
+			continue
+		}
+		if target := strings.TrimSpace(parts[1]); target != "" {
+			fallback[target] = true
+		}
+	}
+	referenced := make(map[string]bool)
+	ruleOrder := make([]string, 0)
 	for _, rule := range cfg.Rules {
 		adapter := rule.Adapter()
-		if adapter != "" && knownGroups[adapter] && !seen[adapter] {
-			seen[adapter] = true
-			order = append(order, adapter)
+		if _, ok := groups[adapter]; !ok || fallback[adapter] {
+			continue
+		}
+		if !referenced[adapter] {
+			referenced[adapter] = true
+			ruleOrder = append(ruleOrder, adapter)
+		}
+	}
+	classification := make(map[string]int, len(document.ProxyGroups))
+	for _, group := range document.ProxyGroups {
+		info := groups[group.Name]
+		switch {
+		case fallback[group.Name]:
+			classification[group.Name] = 4
+		case strings.EqualFold(info.kind, "select") &&
+			(isManualGroupName(group.Name) ||
+				(!isRegionGroup(group.Name) &&
+					!referenced[group.Name] &&
+					countChildGroups(info.proxies, groups) >= 2)):
+			classification[group.Name] = 0
+		case isRegionGroup(group.Name):
+			classification[group.Name] = 2
+		case referenced[group.Name]:
+			classification[group.Name] = 1
+		default:
+			classification[group.Name] = 3
+		}
+	}
+	order := make([]string, 0, len(document.ProxyGroups))
+	seen := make(map[string]bool, len(document.ProxyGroups))
+	appendGroup := func(name string) {
+		if _, ok := groups[name]; ok && !seen[name] {
+			seen[name] = true
+			order = append(order, name)
 		}
 	}
 	for _, group := range document.ProxyGroups {
-		if strings.EqualFold(group.Type, "select") && !seen[group.Name] {
-			seen[group.Name] = true
-			order = append(order, group.Name)
+		if classification[group.Name] == 0 {
+			appendGroup(group.Name)
+		}
+	}
+	for _, name := range ruleOrder {
+		if classification[name] == 1 {
+			appendGroup(name)
 		}
 	}
 	for _, group := range document.ProxyGroups {
-		if !seen[group.Name] {
-			seen[group.Name] = true
-			order = append(order, group.Name)
+		if classification[group.Name] == 2 {
+			appendGroup(group.Name)
 		}
+	}
+	for _, group := range document.ProxyGroups {
+		if classification[group.Name] == 3 {
+			appendGroup(group.Name)
+		}
+	}
+	for _, group := range document.ProxyGroups {
+		if classification[group.Name] == 4 {
+			appendGroup(group.Name)
+		}
+	}
+	for _, group := range document.ProxyGroups {
+		appendGroup(group.Name)
 	}
 	return order
+}
+
+func countChildGroups(
+	proxies []string,
+	groups map[string]struct {
+		kind    string
+		proxies []string
+	},
+) int {
+	count := 0
+	seen := make(map[string]bool)
+	for _, proxy := range proxies {
+		if _, ok := groups[proxy]; ok && !seen[proxy] {
+			seen[proxy] = true
+			count++
+		}
+	}
+	return count
+}
+
+func isManualGroupName(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	for _, marker := range []string{
+		"手动", "节点选择", "代理选择", "选择节点", "主策略", "manual", "select", "proxy",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func isRegionGroup(name string) bool {
+	for _, r := range name {
+		if r >= 0x1F1E6 && r <= 0x1F1FF {
+			return true
+		}
+	}
+	lower := strings.ToLower(name)
+	for _, marker := range []string{
+		"香港", "澳门", "台湾", "日本", "韩国", "新加坡", "美国", "英国", "德国",
+		"法国", "荷兰", "加拿大", "澳大利亚", "澳洲", "俄罗斯", "印度", "土耳其",
+		"阿根廷", "巴西", "马来西亚", "泰国", "越南", "菲律宾", "印尼", "迪拜",
+		"阿联酋", "以色列", "波兰", "瑞典", "芬兰", "挪威", "丹麦", "瑞士",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	regionCodes := map[string]bool{
+		"hk": true, "mo": true, "tw": true, "jp": true, "kr": true, "sg": true,
+		"us": true, "uk": true, "gb": true, "de": true, "fr": true, "nl": true,
+		"ca": true, "au": true, "ru": true, "in": true, "tr": true, "br": true,
+		"my": true, "th": true, "vn": true, "ph": true, "id": true, "ae": true,
+		"il": true, "pl": true, "se": true, "fi": true, "no": true, "dk": true,
+		"ch": true,
+	}
+	for _, token := range strings.FieldsFunc(lower, func(r rune) bool {
+		return r < 'a' || r > 'z'
+	}) {
+		if regionCodes[token] {
+			return true
+		}
+	}
+	return false
 }
 
 // IsRunning is used by the Android adapter as a final lifecycle assertion.

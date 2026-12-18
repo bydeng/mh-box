@@ -756,7 +756,7 @@ func TestPinnedMihomoRejectsUnknownTopLevelField(t *testing.T) {
 	}
 }
 
-func TestProxyGroupOrderFollowsActualRuleOrderThenProfileFallback(t *testing.T) {
+func TestProxyGroupOrderKeepsManualGroupsFirstThenActualRuleOrder(t *testing.T) {
 	content := `proxies:
   - {name: node, type: socks5, server: example.com, port: 1080}
 proxy-groups:
@@ -775,9 +775,39 @@ rules:
 		t.Fatal(err)
 	}
 	got := strings.Join(computeProxyGroupOrder(content, cfg), ",")
-	want := "auto-first,fallback-second,auto-tail,manual-a,manual-b"
+	want := "manual-a,manual-b,auto-first,fallback-second,auto-tail"
 	if got != want {
 		t.Fatalf("unexpected group order: got %s want %s", got, want)
+	}
+}
+
+func TestProxyGroupOrderUsesManualRuleRegionFallbackHierarchy(t *testing.T) {
+	content := `proxies:
+  - {name: node-hk, type: socks5, server: hk.example.com, port: 1080}
+  - {name: node-us, type: socks5, server: us.example.com, port: 1080}
+proxy-groups:
+  - {name: "🇺🇸 美国节点", type: select, proxies: [node-us]}
+  - {name: "🐟 漏网之鱼", type: select, proxies: ["🚀 节点选择", DIRECT]}
+  - {name: "📺 油管视频", type: select, proxies: ["🚀 节点选择", node-hk]}
+  - {name: "🍎 苹果服务", type: select, proxies: ["🚀 节点选择", node-us]}
+  - {name: "🇭🇰 香港节点", type: select, proxies: [node-hk]}
+  - {name: "♻️ 自动选择", type: url-test, proxies: [node-hk, node-us], url: "https://example.com", interval: 60}
+  - {name: "🚀 节点选择", type: select, proxies: ["♻️ 自动选择", "🇭🇰 香港节点", "🇺🇸 美国节点"]}
+  - {name: "🤖 AI", type: select, proxies: ["🚀 节点选择", node-us]}
+rules:
+  - DOMAIN-SUFFIX,openai.com,🤖 AI
+  - DOMAIN-SUFFIX,apple.com,🍎 苹果服务
+  - DOMAIN-SUFFIX,youtube.com,📺 油管视频
+  - MATCH,🐟 漏网之鱼
+`
+	cfg, err := executor.ParseWithBytes([]byte(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(computeProxyGroupOrder(content, cfg), ",")
+	want := "🚀 节点选择,🤖 AI,🍎 苹果服务,📺 油管视频,🇺🇸 美国节点,🇭🇰 香港节点,♻️ 自动选择,🐟 漏网之鱼"
+	if got != want {
+		t.Fatalf("unexpected group hierarchy: got %s want %s", got, want)
 	}
 }
 

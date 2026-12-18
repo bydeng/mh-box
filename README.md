@@ -34,8 +34,9 @@ Android 适配层只接管运行环境所必需的内容：Mixed 端口、仅回
 TUN 栈默认使用 `mips`；旧版本默认的 `gvisor` 会执行一次兼容迁移，迁移后用户
 仍可在设置中手动改回其他栈。首页 Clash 信息的规则数量可进入规则页，按实际匹配
 顺序查看控制器 `/rules` 返回的规则、类型、策略、规则数量和命中次数，并支持搜索
-与刷新。代理菜单中的策略组同样按实际规则首次引用顺序排列，未被规则直接引用的
-组随后按配置顺序补列，其中手动选择组优先。
+与刷新。代理菜单先列手动选择组，再按实际规则首次引用顺序列出 AI、苹果、YouTube
+等功能策略组，随后是香港、美国等地区策略组和其他辅助组，`MATCH` 对应的漏网之鱼
+等兜底策略组固定排在最后；同层内保持配置顺序。
 
 应用内更新采用完整 Release 流程：检查最新 GitHub Release、探测和切换加速线路、
 下载 APK、校验包名/版本/签名后通过 Android `PackageInstaller` 会话安装；安装前会
@@ -98,7 +99,7 @@ TUN 栈默认使用 `mips`；旧版本默认的 `gvisor` 会执行一次兼容�
 - `gomobile`：Sagernet `v0.2.0-beta.2`（Go 1.27 构建所需）
 - NDK：`27.2.12479018`
 - `app/libs/mihomo-mobile.aar` SHA-256：
-  `c4e9da946dbcca1cfee5a65a59590ab4282b57a2bfae862a6d557ab5027f95b8`
+  `71d533a4627a560481c3732608c9d378452847b1de2dd804dff037ce3a576088`
 - 许可证：GPLv3，完整文本见 `THIRD_PARTY_NOTICES/mihomo-LICENSE.txt`
 
 ## 图标与许可
