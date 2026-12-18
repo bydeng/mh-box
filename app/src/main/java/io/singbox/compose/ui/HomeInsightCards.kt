@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -262,76 +263,44 @@ internal fun HomeIpInfoCard() {
             }
             else -> {
                 val current = info ?: PublicIpInfo()
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.weight(0.4f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(bottom = 7.dp),
+                IpInfoLine(
+                    label = "国家/地区",
+                    value = listOf(
+                        countryFlag(current.countryCode).ifBlank { "🌐" },
+                        current.country.ifBlank { "未知" },
+                    ).joinToString(" "),
+                )
+                IpInfoLine(
+                    label = "IP",
+                    value = if (showIp) current.ip.ifBlank { "-" } else "••••••••••",
+                    monospace = true,
+                    trailing = {
+                        IconButton(
+                            onClick = { showIp = !showIp },
+                            modifier = Modifier.size(32.dp),
                         ) {
-                            Text(
-                                countryFlag(current.countryCode).ifBlank { "🌐" },
-                                fontSize = 22.sp,
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                current.country.ifBlank { "未知" },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(bottom = 5.dp),
-                        ) {
-                            Text(
-                                "IP:",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AppSemanticColors.muted,
-                            )
-                            Text(
-                                if (showIp) current.ip.ifBlank { "-" } else "••••••••••",
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(start = 5.dp),
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.5.sp,
+                            Icon(
+                                painterResource(
+                                    if (showIp) R.drawable.ic_eye_off else R.drawable.ic_eye,
                                 ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                contentDescription = if (showIp) "隐藏 IP" else "显示 IP",
+                                modifier = Modifier.size(16.dp),
+                                tint = AppSemanticColors.muted,
                             )
-                            IconButton(
-                                onClick = { showIp = !showIp },
-                                modifier = Modifier.size(32.dp),
-                            ) {
-                                Icon(
-                                    painterResource(
-                                        if (showIp) R.drawable.ic_eye_off else R.drawable.ic_eye,
-                                    ),
-                                    contentDescription = if (showIp) "隐藏 IP" else "显示 IP",
-                                    modifier = Modifier.size(16.dp),
-                                    tint = AppSemanticColors.muted,
-                                )
-                            }
                         }
-                        IpInfoLine("自治域", if (current.asn > 0) "AS${current.asn}" else "N/A")
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(0.6f)) {
-                        IpInfoLine("服务商", current.organization.ifBlank { "Unknown" })
-                        IpInfoLine("组织", current.asnOrganization.ifBlank { "Unknown" })
-                        IpInfoLine(
-                            "位置",
-                            listOf(current.city, current.region)
-                                .filter(String::isNotBlank)
-                                .joinToString(", ")
-                                .ifBlank { "Unknown" },
-                        )
-                        IpInfoLine("时区", current.timezone.ifBlank { "Unknown" })
-                    }
-                }
+                )
+                IpInfoLine("自治域", if (current.asn > 0) "AS${current.asn}" else "N/A")
+                IpInfoLine("服务商", current.organization.ifBlank { "Unknown" })
+                IpInfoLine("组织", current.asnOrganization.ifBlank { "Unknown" })
+                IpInfoLine(
+                    "位置",
+                    listOf(current.city, current.region)
+                        .filter(String::isNotBlank)
+                        .joinToString(", ")
+                        .ifBlank { "Unknown" },
+                )
+                IpInfoLine("时区", current.timezone.ifBlank { "Unknown" })
                 CompactDivider()
                 Row(
                     modifier = Modifier
@@ -552,27 +521,48 @@ private fun InsightCard(
 }
 
 @Composable
-private fun IpInfoLine(label: String, value: String) {
+private fun IpInfoLine(
+    label: String,
+    value: String,
+    monospace: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 5.dp),
-        verticalAlignment = Alignment.Top,
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "$label:",
-            modifier = Modifier.width(43.dp),
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            label,
+            style = MaterialTheme.typography.bodySmall,
             color = AppSemanticColors.muted,
         )
-        Text(
-            value,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 14.sp),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Text(
+                value,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (trailing != null) {
+                Spacer(Modifier.width(4.dp))
+                trailing()
+            }
+        }
     }
 }
 
