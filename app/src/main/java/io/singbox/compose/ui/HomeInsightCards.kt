@@ -380,6 +380,7 @@ internal fun HomeClashInfoCard(
     snapshot: UiSnapshot,
     connection: VpnConnectionState,
     onRestartConnection: () -> Unit,
+    onOpenRules: () -> Unit,
 ) {
     val clashInfo by ClashInfoBus.state.collectAsStateWithLifecycle()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -427,7 +428,11 @@ internal fun HomeClashInfoCard(
         CompactDivider()
         ClashInfoLine("运行时间", formatUptime(uptime))
         CompactDivider()
-        ClashInfoLine("规则数量", clashInfo.rulesCount?.toString() ?: "-")
+        ClashInfoLine(
+            label = "规则数量",
+            value = clashInfo.rulesCount?.toString() ?: "-",
+            onClick = onOpenRules,
+        )
     }
 }
 
@@ -564,10 +569,30 @@ private fun IpInfoLine(label: String, value: String) {
 
 @Composable
 private fun ClashInfoLine(label: String, value: String) {
+    ClashInfoLine(label = label, value = value, onClick = null)
+}
+
+@Composable
+private fun ClashInfoLine(
+    label: String,
+    value: String,
+    onClick: (() -> Unit)?,
+) {
+    val semantic = AppSemanticColors
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .then(
+            if (onClick != null) {
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onClick)
+            } else {
+                Modifier
+            },
+        )
+        .padding(horizontal = if (onClick != null) 2.dp else 0.dp, vertical = 8.dp)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
+        modifier = rowModifier,
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -576,14 +601,28 @@ private fun ClashInfoLine(label: String, value: String) {
             style = MaterialTheme.typography.bodySmall,
             color = AppSemanticColors.muted,
         )
-        Text(
-            value,
+        Row(
             modifier = Modifier.padding(start = 10.dp),
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                value,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (onClick != null) {
+                Icon(
+                    painterResource(R.drawable.ic_arrow_right),
+                    contentDescription = "查看规则",
+                    modifier = Modifier.size(13.dp),
+                    tint = semantic.subtle,
+                )
+            }
+        }
     }
 }
 

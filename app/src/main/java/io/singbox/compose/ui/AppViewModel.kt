@@ -138,6 +138,54 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return updated
     }
 
+    suspend fun loadMihomoProfileYaml(id: String): String = withContext(Dispatchers.IO) {
+        val existing = mutableSnapshot.value.mihomoProfiles.firstOrNull { it.id == id }
+            ?: error("找不到要编辑的 mihomo 配置")
+        repository.loadMihomoProfile(existing)
+            ?: error("已保存的 mihomo 配置不存在，请重新导入或更新")
+    }
+
+    suspend fun saveMihomoProfileYaml(
+        id: String,
+        yaml: String,
+    ): MihomoProfileSummary {
+        require(yaml.isNotBlank()) { "mihomo 配置不能为空" }
+        require(yaml.toByteArray(Charsets.UTF_8).size <= MAX_PROFILE_EDIT_BYTES) {
+            "mihomo 配置超过 8 MB 上限"
+        }
+        val existing = mutableSnapshot.value.mihomoProfiles.firstOrNull { it.id == id }
+            ?: error("找不到要保存的 mihomo 配置")
+        validateImportedMihomo(
+            yaml,
+            mutableSnapshot.value.settings.copy(dnsOverrideEnabled = false),
+        )
+        val updated = existing.copy(
+            sha256 = MihomoProfileImporter.sha256(yaml),
+            updatedAt = System.currentTimeMillis(),
+        )
+        withContext(Dispatchers.IO) {
+            repository.saveMihomoProfile(updated, yaml)
+        }
+        mutate(
+            transform = { current ->
+                current.copy(
+                    mihomoProfiles = current.mihomoProfiles.map {
+                        if (it.id == id) updated else it
+                    },
+                )
+            },
+            commands = { _, after ->
+                listOf(
+                    AppPersistenceCommand.SaveMihomoProfiles(
+                        profiles = after.mihomoProfiles,
+                        selectedId = after.selectedMihomoProfileId,
+                    ),
+                )
+            },
+        )
+        return updated
+    }
+
     fun selectMihomoProfile(id: String) {
         if (mutableSnapshot.value.mihomoProfiles.none { it.id == id }) return
         mutate(
@@ -368,5 +416,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         const val TAG = "AppViewModel"
         const val IMPORT_VALIDATION_TIMEOUT_MS = 30_000L
+        const val MAX_PROFILE_EDIT_BYTES = 8 * 1024 * 1024
     }
 }

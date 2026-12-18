@@ -155,6 +155,13 @@ class MihomoVpnService : VpnService() {
                     proxyGroupTestJob = scope.launch { testProxyGroup(group) }
                 }
             }
+            ServiceController.ACTION_REFRESH_RULES -> {
+                if (!coreStarted || stopping.get()) {
+                    ClashInfoBus.rulesFailure("请先连接 VPN 再查看规则")
+                } else {
+                    scope.launch { refreshClashRules(withFeedback = true) }
+                }
+            }
             null -> repository.loadActiveService()?.let { active ->
                 val restored = if (active.externalMihomo &&
                     active.config.startsWith(ACTIVE_PROFILE_PREFIX)
@@ -360,7 +367,7 @@ class MihomoVpnService : VpnService() {
             VpnNotification.update(this)
             startWifiGuard()
             startControllerPolling()
-            refreshClashRuleCount()
+            scope.launch { refreshClashRules(withFeedback = false) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
@@ -378,7 +385,7 @@ class MihomoVpnService : VpnService() {
             settings.appProxyMode != AppProxyMode.INCLUDE || settings.appPackages.isNotEmpty(),
         ) { "白名单模式下请至少选择一个应用" }
         val builder = Builder()
-            .setSession("mh-box · ${nodeName.ifBlank { "mihomo" }}")
+            .setSession("MHX-BOX · ${nodeName.ifBlank { "mihomo" }}")
             .setMtu(9000)
             .setBlocking(false)
             .addAddress("172.19.0.1", 30)
@@ -771,14 +778,20 @@ class MihomoVpnService : VpnService() {
         }
     }
 
-    private fun refreshClashRuleCount() {
-        scope.launch {
-            runCatching {
-                val root = JSONObject(controllerRequest("GET", "/rules"))
-                root.optJSONArray("rules")?.length()
-                    ?: error("mihomo 控制器未返回规则列表")
-            }.onSuccess(ClashInfoBus::setRulesCount)
-                .onFailure { Log.w(TAG, "Clash rule count refresh failed: ${it.message}") }
+    private suspend fun refreshClashRules(withFeedback: Boolean) {
+        if (withFeedback) ClashInfoBus.loadingRules()
+        runCatching {
+            val root = JSONObject(controllerRequest("GET", "/rules"))
+            if (!root.has("rules")) error("mihomo 控制器未返回规则列表")
+            parseClashRules(root)
+        }.onSuccess(ClashInfoBus::setRules)
+            .onFailure { error ->
+                val message = error.message?.takeIf(String::isNotBlank) ?: "读取规则失败"
+                if (withFeedback) {
+                    ClashInfoBus.rulesFailure(message)
+                } else {
+                    Log.w(TAG, "Clash rules refresh failed: $message")
+                }
         }
     }
 

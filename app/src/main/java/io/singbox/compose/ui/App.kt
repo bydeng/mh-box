@@ -106,6 +106,7 @@ fun SingBoxApp(
     var fullConfigImportRequest by remember { mutableIntStateOf(0) }
     var showConfigManager by remember { mutableStateOf(false) }
     var showUnlockTest by remember { mutableStateOf(false) }
+    var showRules by remember { mutableStateOf(false) }
     val tabHistory = remember { mutableStateListOf<AppTab>() }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -124,6 +125,7 @@ fun SingBoxApp(
             tabHistory.clear()
             showConfigManager = false
             showUnlockTest = false
+            showRules = false
         } else {
             tabHistory.add(tab)
         }
@@ -143,9 +145,13 @@ fun SingBoxApp(
         }
     }
 
-    BackHandler(enabled = tab == AppTab.HOME && (showConfigManager || showUnlockTest)) {
+    BackHandler(
+        enabled = tab == AppTab.HOME &&
+            (showConfigManager || showUnlockTest || showRules),
+    ) {
         showConfigManager = false
         showUnlockTest = false
+        showRules = false
     }
     BackHandler(enabled = tab != AppTab.HOME) {
         tab = tabHistory.removeLastOrNull() ?: AppTab.HOME
@@ -221,6 +227,12 @@ fun SingBoxApp(
                                     onBack = { showUnlockTest = false },
                                 )
                             }
+                            showRules -> {
+                                RulesScreen(
+                                    connection = connection,
+                                    onBack = { showRules = false },
+                                )
+                            }
                             else -> {
                                 HomeScreen(
                                     snapshot = snapshot,
@@ -235,6 +247,7 @@ fun SingBoxApp(
                                                 snackbar.showSnackbar("请先导入并启用一个 mihomo 配置")
                                             }
                                             showUnlockTest = false
+                                            showRules = false
                                             showConfigManager = true
                                             fullConfigImportRequest++
                                         } else {
@@ -243,16 +256,24 @@ fun SingBoxApp(
                                     },
                                     onImportConfig = {
                                         showUnlockTest = false
+                                        showRules = false
                                         showConfigManager = true
                                         fullConfigImportRequest++
                                     },
                                     onOpenConfig = {
                                         showUnlockTest = false
+                                        showRules = false
                                         showConfigManager = true
                                     },
                                     onOpenUnlockTest = {
                                         showConfigManager = false
+                                        showRules = false
                                         showUnlockTest = true
+                                    },
+                                    onOpenRules = {
+                                        showConfigManager = false
+                                        showUnlockTest = false
+                                        showRules = true
                                     },
                                     onRestartConnection = actions.onRestartConnection,
                                 )

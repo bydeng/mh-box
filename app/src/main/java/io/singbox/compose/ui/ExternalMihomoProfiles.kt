@@ -23,10 +23,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.singbox.compose.data.MihomoProfileDraft
+import io.singbox.compose.data.MihomoProfileSummary
 import io.singbox.compose.data.UiSnapshot
 import kotlinx.coroutines.launch
 
@@ -39,6 +42,7 @@ fun ExternalMihomoProfilesList(
     openImportRequest: Int = 0,
 ) {
     var showDialog by remember { mutableStateOf(false) }
+    var editingProfile by remember { mutableStateOf<MihomoProfileSummary?>(null) }
     var busyId by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -128,6 +132,10 @@ fun ExternalMihomoProfilesList(
                             ) { Text("启用") }
                         }
                         OutlinedButton(
+                            onClick = { editingProfile = profile },
+                            enabled = busyId == null,
+                        ) { Text("编辑") }
+                        OutlinedButton(
                             onClick = {
                                 busyId = profile.id
                                 message = ""
@@ -168,6 +176,18 @@ fun ExternalMihomoProfilesList(
                 message = "已导入 ${imported.name}"
                 showDialog = false
                 imported
+            },
+        )
+    }
+    editingProfile?.let { profile ->
+        EditMihomoDialog(
+            profile = profile,
+            onDismiss = { editingProfile = null },
+            onLoad = { actions.onLoadMihomoProfile(profile.id) },
+            onSave = { yaml -> actions.onSaveMihomoProfileYaml(profile.id, yaml) },
+            onSaved = { saved ->
+                message = "已保存 ${saved.name}"
+                editingProfile = null
             },
         )
     }
@@ -236,4 +256,118 @@ private fun ImportMihomoDialog(
             TextButton(onClick = onDismiss, enabled = !working) { Text("取消") }
         },
     )
+}
+
+@Composable
+private fun EditMihomoDialog(
+    profile: MihomoProfileSummary,
+    onDismiss: () -> Unit,
+    onLoad: suspend () -> String,
+    onSave: suspend (String) -> MihomoProfileSummary,
+    onSaved: (MihomoProfileSummary) -> Unit,
+) {
+    var yaml by remember(profile.id) { mutableStateOf("") }
+    var originalYaml by remember(profile.id) { mutableStateOf("") }
+    var loading by remember(profile.id) { mutableStateOf(true) }
+    var saving by remember(profile.id) { mutableStateOf(false) }
+    var error by remember(profile.id) { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(profile.id) {
+        loading = true
+        error = ""
+        runCatching { onLoad() }
+            .onSuccess {
+                yaml = it
+                originalYaml = it
+            }
+            .onFailure {
+                error = it.message?.takeIf(String::isNotBlank) ?: "读取配置失败"
+            }
+        loading = false
+    }
+
+    val dirty = !loading && yaml != originalYaml
+    SecondaryDialog(
+        title = "编辑配置",
+        onDismissRequest = onDismiss,
+        infoText = "直接编辑完整 mihomo YAML。保存前由锁定版本的 mihomo 严格校验，再原子写入本地配置；原远端链接保留，之后点击“更新”会用远端内容覆盖本地编辑。当前配置正在运行时，保存后会自动重启内核。",
+        confirmText = if (saving) "保存中" else "保存",
+        confirmEnabled = !loading && !saving && yaml.isNotBlank() && dirty,
+        backEnabled = !saving,
+        onConfirm = {
+            if (!saving) {
+                saving = true
+                error = ""
+                scope.launch {
+                    runCatching { onSave(yaml) }
+                        .onSuccess(onSaved)
+                        .onFailure {
+                            error = it.message?.takeIf(String::isNotBlank) ?: "保存配置失败"
+                        }
+                    saving = false
+                }
+            }
+        },
+    ) {
+        Text(
+            profile.name,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            redactUrlForDisplay(profile.url),
+            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (loading) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Text(
+                "正在读取配置…",
+                modifier = Modifier.padding(top = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (error.isNotBlank()) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text(
+                    error,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+        }
+        OutlinedTextField(
+            value = yaml,
+            onValueChange = {
+                yaml = it
+                error = ""
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            enabled = !loading && !saving,
+            label = { Text("完整 mihomo YAML") },
+            textStyle = MaterialTheme.typography.bodySmall.copy(
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+            ),
+            shape = RoundedCornerShape(12.dp),
+        )
+    }
 }

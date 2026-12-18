@@ -103,6 +103,7 @@ fun HomeScreen(
     onImportConfig: () -> Unit,
     onOpenConfig: () -> Unit,
     onOpenUnlockTest: () -> Unit,
+    onOpenRules: () -> Unit,
     onRestartConnection: () -> Unit,
 ) {
     val externalSelected = snapshot.selectedMihomoProfile
@@ -155,6 +156,7 @@ fun HomeScreen(
             snapshot = snapshot,
             connection = connection,
             onRestartConnection = onRestartConnection,
+            onOpenRules = onOpenRules,
         )
     }
 }

@@ -377,7 +377,7 @@ data class AppSettings(
     val dnsOverrideEnabled: Boolean = false,
     val dnsOverrideConfig: DnsOverrideSettings = DnsOverrideSettings(),
     val runtimeMode: RuntimeMode = RuntimeMode.VPN,
-    val tunImplementation: TunImplementation = TunImplementation.GVISOR,
+    val tunImplementation: TunImplementation = TunImplementation.MIPS,
     val ipv6Enabled: Boolean = false,
     val nodeSortOrder: NodeSortOrder = NodeSortOrder.LATENCY,
 )

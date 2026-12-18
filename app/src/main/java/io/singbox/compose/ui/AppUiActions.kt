@@ -17,6 +17,8 @@ data class AppUiActions(
     val onStartConnection: () -> Unit,
     val onImportMihomoProfile: suspend (MihomoProfileDraft) -> MihomoProfileSummary,
     val onUpdateMihomoProfile: suspend (String) -> MihomoProfileSummary,
+    val onLoadMihomoProfile: suspend (String) -> String,
+    val onSaveMihomoProfileYaml: suspend (String, String) -> MihomoProfileSummary,
     val onSelectMihomoProfile: (String) -> Unit,
     val onDeleteMihomoProfile: (String) -> Unit,
     val onAppProxy: (AppProxyMode, Set<String>) -> Unit,

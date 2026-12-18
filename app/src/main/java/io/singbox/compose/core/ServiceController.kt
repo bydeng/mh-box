@@ -16,6 +16,7 @@ object ServiceController {
     const val ACTION_REFRESH_PROXY_GROUPS = "io.singbox.compose.action.REFRESH_PROXY_GROUPS"
     const val ACTION_SELECT_PROXY = "io.singbox.compose.action.SELECT_PROXY"
     const val ACTION_TEST_PROXY_GROUP = "io.singbox.compose.action.TEST_PROXY_GROUP"
+    const val ACTION_REFRESH_RULES = "io.singbox.compose.action.REFRESH_RULES"
     const val ACTION_STOP = "io.singbox.compose.action.STOP"
     const val EXTRA_CONFIG = "config"
     const val EXTRA_NODE_NAME = "node_name"
@@ -118,6 +119,13 @@ object ServiceController {
             Intent(context, MihomoVpnService::class.java)
                 .setAction(ACTION_TEST_PROXY_GROUP)
                 .putExtra(EXTRA_PROXY_GROUP, group),
+        )
+    }
+
+    fun refreshRules(context: Context) {
+        context.startService(
+            Intent(context, MihomoVpnService::class.java)
+                .setAction(ACTION_REFRESH_RULES),
         )
     }
 

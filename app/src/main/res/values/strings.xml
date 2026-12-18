@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">mh-box</string>
-    <string name="quick_tile_label">连接 mh-box</string>
+    <string name="app_name">MHX-BOX</string>
+    <string name="quick_tile_label">连接 MHX-BOX</string>
     <string name="vpn_channel_name">VPN 连接</string>
-    <string name="vpn_channel_description">显示 mh-box 连接状态与实时网速</string>
+    <string name="vpn_channel_description">显示 MHX-BOX 连接状态与实时网速</string>
 </resources>

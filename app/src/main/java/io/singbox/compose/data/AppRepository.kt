@@ -68,6 +68,24 @@ class AppRepository(private val context: Context) {
                 .putInt(KEY_APP_PROXY_POLICY_VERSION, ProxyAppDefaults.POLICY_VERSION)
                 .commitDurably()
         }
+        val tunDefaultPolicyVersion = preferences.getInt(KEY_TUN_DEFAULT_POLICY_VERSION, 0)
+        val storedTunImplementation = enumValue(
+            preferences.getString(
+                KEY_TUN_IMPLEMENTATION,
+                AppSettings().tunImplementation.name,
+            ),
+            AppSettings().tunImplementation,
+        )
+        val tunImplementation = migrateDefaultTunStack(
+            stored = storedTunImplementation,
+            policyVersion = tunDefaultPolicyVersion,
+        )
+        if (tunDefaultPolicyVersion < TUN_DEFAULT_POLICY_VERSION) {
+            preferences.edit()
+                .putString(KEY_TUN_IMPLEMENTATION, tunImplementation.name)
+                .putInt(KEY_TUN_DEFAULT_POLICY_VERSION, TUN_DEFAULT_POLICY_VERSION)
+                .commitDurably()
+        }
         val settings = AppSettings(
             themeMode = enumValue(
                 preferences.getString(KEY_THEME, ThemeMode.SYSTEM.name),
@@ -95,13 +113,7 @@ class AppRepository(private val context: Context) {
                 preferences.getString(KEY_RUNTIME_MODE, RuntimeMode.VPN.name),
                 RuntimeMode.VPN,
             ),
-            tunImplementation = enumValue(
-                preferences.getString(
-                    KEY_TUN_IMPLEMENTATION,
-                    TunImplementation.GVISOR.name,
-                ),
-                TunImplementation.GVISOR,
-            ),
+            tunImplementation = tunImplementation,
             ipv6Enabled = preferences.getBoolean(KEY_IPV6_ENABLED, false),
             nodeSortOrder = enumValue(
                 preferences.getString(KEY_NODE_SORT_ORDER, NodeSortOrder.LATENCY.name),
@@ -668,6 +680,8 @@ class AppRepository(private val context: Context) {
         const val KEY_DNS_OVERRIDE_CONFIG = "dns_override_config"
         const val KEY_RUNTIME_MODE = "runtime_mode"
         const val KEY_TUN_IMPLEMENTATION = "tun_implementation"
+        const val KEY_TUN_DEFAULT_POLICY_VERSION = "tun_default_policy_version"
+        const val TUN_DEFAULT_POLICY_VERSION = 1
         const val KEY_IPV6_ENABLED = "ipv6_enabled"
         const val KEY_NODE_SORT_ORDER = "node_sort_order"
         const val KEY_ROUTING_MODE = "routing_mode"
@@ -686,4 +700,16 @@ class AppRepository(private val context: Context) {
         const val KEY_ACTIVE_SERVICE_EXTERNAL = "active_service_external"
         const val KEY_NODE_SELECTIONS = "node_selections"
     }
+}
+
+internal fun migrateDefaultTunStack(
+    stored: TunImplementation,
+    policyVersion: Int,
+): TunImplementation = if (
+    policyVersion < 1 &&
+    stored == TunImplementation.GVISOR
+) {
+    TunImplementation.MIPS
+} else {
+    stored
 }

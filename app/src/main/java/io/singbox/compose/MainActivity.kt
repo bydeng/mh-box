@@ -97,6 +97,15 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             },
+                            onLoadMihomoProfile = viewModel::loadMihomoProfileYaml,
+                            onSaveMihomoProfileYaml = { id, yaml ->
+                                viewModel.saveMihomoProfileYaml(id, yaml).also {
+                                    viewModel.awaitPersistence()
+                                    if (viewModel.isActiveMihomoProfile(id)) {
+                                        restartVpnNow()
+                                    }
+                                }
+                            },
                             onSelectMihomoProfile = { id ->
                                 val changed =
                                     viewModel.snapshot.value.selectedMihomoProfileId != id

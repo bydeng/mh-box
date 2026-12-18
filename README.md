@@ -1,14 +1,17 @@
-# mh-box
+# MHX-BOX
 
-mh-box 是使用 Jetpack Compose、Material 3、Android `VpnService` 和 mihomo
-的独立 Android VPN 客户端。应用不生成节点或代理组；运行时执行用户导入的完整
-mihomo YAML 配置，并只额外注入一条内置 YouTube QUIC 阻断规则。
+MHX-BOX（仓库名仍为 `mh-box`）是使用 Jetpack Compose、Material 3、Android
+`VpnService` 和 mihomo 的独立 Android VPN 客户端。应用不生成节点或代理组；
+运行时执行用户导入的完整 mihomo YAML 配置，并只额外注入一条内置 YouTube
+QUIC 阻断规则。
 
 ## 外部配置
 
 - 在首页右上角点击导入配置文件图标，输入完整 Clash/mihomo YAML 的 HTTPS 链接。
 - 下载后先由锁定版本的 mihomo 解析器严格校验，再原子保存原始配置。
 - 可保存多个完整配置并按 Clash Verge 的方式启用、更新或删除。
+- 配置列表可直接打开内置 YAML 编辑器；保存前由锁定版本 mihomo 严格校验，再按
+  版本文件原子写入。编辑保留原远端链接，后续点击“更新”会再次使用远端内容。
 - 每个配置的策略组节点选择单独持久化，并在内核重新启动后、界面显示连接成功前
   自动恢复。
 - 代理、策略组、规则、规则提供者、嗅探和 DNS 均由导入配置决定。
@@ -24,6 +27,11 @@ Android 适配层只接管运行环境所必需的内容：Mixed 端口、仅回
 超时会取消下载、清理内核并给出错误，避免一直停在“正在连接”。导入配置中的其他
 监听器或 `tunnels` 若无法在 Android 生命周期内安全运行，会明确拒绝，而不是
 悄悄删除。
+
+TUN 栈默认使用 `mips`；旧版本默认的 `gvisor` 会执行一次兼容迁移，迁移后用户
+仍可在设置中手动改回其他栈。首页 Clash 信息的规则数量可进入规则页，按实际匹配
+顺序查看控制器 `/rules` 返回的规则、类型、策略、规则数量和命中次数，并支持搜索
+与刷新。
 
 应用内更新采用完整 Release 流程：检查最新 GitHub Release、探测和切换加速线路、
 下载 APK、校验包名/版本/签名后通过 Android `PackageInstaller` 会话安装；安装前会

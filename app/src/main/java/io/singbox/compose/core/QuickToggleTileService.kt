@@ -31,7 +31,7 @@ class QuickToggleTileService : TileService() {
                 val manager = context.getSystemService(StatusBarManager::class.java)
                 manager.requestAddTileService(
                     ComponentName(context, QuickToggleTileService::class.java),
-                    "连接 mh-box",
+                    "连接 MHX-BOX",
                     Icon.createWithResource(context, R.drawable.ic_quick_tile_sbc),
                     context.mainExecutor,
                 ) { result ->
@@ -46,7 +46,7 @@ class QuickToggleTileService : TileService() {
             } else {
                 Toast.makeText(
                     context,
-                    "请从系统控制中心添加 mh-box 快捷开关",
+                    "请从系统控制中心添加 MHX-BOX 快捷开关",
                     Toast.LENGTH_LONG,
                 ).show()
                 onFinished()
@@ -119,28 +119,28 @@ class QuickToggleTileService : TileService() {
         when (state.status) {
             VpnStatus.CONNECTED -> {
                 tile.state = Tile.STATE_ACTIVE
-                tile.label = "mh-box 已连接"
+                tile.label = "MHX-BOX 已连接"
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     tile.subtitle = state.nodeName.ifBlank { "已连接" }
                 }
             }
             VpnStatus.CONNECTING -> {
                 tile.state = Tile.STATE_INACTIVE
-                tile.label = "mh-box 连接中"
+                tile.label = "MHX-BOX 连接中"
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     tile.subtitle = state.nodeName.ifBlank { "正在连接" }
                 }
             }
             VpnStatus.ERROR -> {
                 tile.state = Tile.STATE_INACTIVE
-                tile.label = "mh-box 连接失败"
+                tile.label = "MHX-BOX 连接失败"
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     tile.subtitle = "点按重试"
                 }
             }
             VpnStatus.DISCONNECTED -> {
                 tile.state = Tile.STATE_INACTIVE
-                tile.label = "连接 mh-box"
+                tile.label = "连接 MHX-BOX"
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     tile.subtitle = "未连接"
                 }
