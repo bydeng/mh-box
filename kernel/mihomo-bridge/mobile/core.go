@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -251,9 +252,9 @@ func stopLocked() error {
 	return nil
 }
 
-// ProxyGroupOrder returns policy groups in UI order: manual Selector groups
-// first in profile order, then remaining groups in the order their first rule
-// references them. Unreferenced groups follow in profile order.
+// ProxyGroupOrder returns policy groups in the order their first actual rule
+// references them. Groups not directly referenced by a rule follow in profile
+// order, with manual Selector groups first among those remaining.
 func ProxyGroupOrder() string {
 	lifecycle.Lock()
 	defer lifecycle.Unlock()
@@ -273,24 +274,21 @@ func computeProxyGroupOrder(configText string, cfg *config.Config) []string {
 	}
 	order := make([]string, 0, len(document.ProxyGroups))
 	seen := map[string]bool{}
+	knownGroups := make(map[string]bool, len(document.ProxyGroups))
+	for _, group := range document.ProxyGroups {
+		knownGroups[group.Name] = true
+	}
+	for _, rule := range cfg.Rules {
+		adapter := rule.Adapter()
+		if adapter != "" && knownGroups[adapter] && !seen[adapter] {
+			seen[adapter] = true
+			order = append(order, adapter)
+		}
+	}
 	for _, group := range document.ProxyGroups {
 		if strings.EqualFold(group.Type, "select") && !seen[group.Name] {
 			seen[group.Name] = true
 			order = append(order, group.Name)
-		}
-	}
-	for _, rule := range cfg.Rules {
-		adapter := rule.Adapter()
-		if adapter != "" && !seen[adapter] {
-			// Only policy groups belong in this order, not DIRECT/REJECT or a
-			// proxy node targeted directly by a rule.
-			for _, group := range document.ProxyGroups {
-				if adapter == group.Name {
-					seen[adapter] = true
-					order = append(order, adapter)
-					break
-				}
-			}
 		}
 	}
 	for _, group := range document.ProxyGroups {
@@ -325,6 +323,8 @@ func PrepareProfile(
 	ipv6 bool,
 	overrideDns bool,
 	dnsOverrideJSON string,
+	overrideProxyProviders bool,
+	proxyProviderOverrideJSON string,
 	stack string,
 ) (string, error) {
 	if controllerPort < 1 || controllerPort > 65535 {
@@ -388,6 +388,11 @@ func PrepareProfile(
 	root["iptables"] = map[string]any{"enable": false}
 	if err := applyBuiltinYoutubeQuicRule(root, ipv6); err != nil {
 		return "", err
+	}
+	if overrideProxyProviders {
+		if err := applyProxyProviderOverrides(root, proxyProviderOverrideJSON); err != nil {
+			return "", err
+		}
 	}
 
 	resources, err := managedResourcePaths(root, home)
@@ -567,6 +572,54 @@ func removeExactRule(rules []string, target string) []string {
 		result = append(result, rule)
 	}
 	return result
+}
+
+// applyProxyProviderOverrides replaces only the named proxy-providers while
+// preserving every other provider in the imported profile. The transport,
+// intervals, health check and DIRECT bootstrap match the reviewed
+// subscription override block and are intentionally not taken from arbitrary
+// user input.
+func applyProxyProviderOverrides(root map[string]any, rawJSON string) error {
+	var overrides map[string]string
+	if err := json.Unmarshal([]byte(rawJSON), &overrides); err != nil {
+		return fmt.Errorf("decode proxy-provider override: %w", err)
+	}
+	if len(overrides) == 0 {
+		return nil
+	}
+	providers := map[string]any{}
+	if raw, exists := root["proxy-providers"]; exists && raw != nil {
+		var ok bool
+		providers, ok = raw.(map[string]any)
+		if !ok {
+			return errors.New("proxy-providers must be a mapping")
+		}
+	}
+	for rawName, rawURL := range overrides {
+		name := strings.TrimSpace(rawName)
+		subscriptionURL := strings.TrimSpace(rawURL)
+		if name == "" || len([]rune(name)) > 64 || strings.ContainsAny(name, "\r\n\x00") {
+			return errors.New("proxy-provider override has an invalid name")
+		}
+		parsed, err := neturl.Parse(subscriptionURL)
+		if err != nil || !strings.EqualFold(parsed.Scheme, "https") ||
+			parsed.Host == "" || parsed.User != nil {
+			return fmt.Errorf("proxy-provider override %q must use a valid HTTPS URL", name)
+		}
+		providers[name] = map[string]any{
+			"type":     "http",
+			"interval": 1800,
+			"health-check": map[string]any{
+				"enable":   true,
+				"url":      "https://www.gstatic.com/generate_204",
+				"interval": 300,
+			},
+			"proxy": "DIRECT",
+			"url":   subscriptionURL,
+		}
+	}
+	root["proxy-providers"] = providers
+	return nil
 }
 
 func applyDnsOverride(root map[string]any, rawJSON string, ipv6 bool) error {

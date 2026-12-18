@@ -376,6 +376,7 @@ data class AppSettings(
     val remoteDns: String = DnsDefaults.REMOTE_DNS,
     val dnsOverrideEnabled: Boolean = false,
     val dnsOverrideConfig: DnsOverrideSettings = DnsOverrideSettings(),
+    val proxyProviderOverrides: Map<String, String> = emptyMap(),
     val runtimeMode: RuntimeMode = RuntimeMode.VPN,
     val tunImplementation: TunImplementation = TunImplementation.MIPS,
     val ipv6Enabled: Boolean = false,

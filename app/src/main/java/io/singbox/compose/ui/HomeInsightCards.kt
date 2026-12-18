@@ -444,6 +444,7 @@ internal fun ConfigurationManagerScreen(
     openImportRequest: Int,
 ) {
     var importRequest by remember { mutableLongStateOf(openImportRequest.toLong()) }
+    var showProviderOverride by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -478,6 +479,12 @@ internal fun ConfigurationManagerScreen(
                     color = AppSemanticColors.muted,
                 )
             }
+            HeaderCapsuleButton(
+                text = "订阅覆写",
+                onClick = { showProviderOverride = true },
+                iconRes = R.drawable.ic_page_link,
+            )
+            Spacer(Modifier.size(5.dp))
             HeaderIconButton(
                 onClick = { importRequest++ },
                 iconRes = R.drawable.ic_import_config,
@@ -489,6 +496,13 @@ internal fun ConfigurationManagerScreen(
             snapshot = snapshot,
             actions = actions,
             openImportRequest = importRequest.toInt(),
+        )
+    }
+    if (showProviderOverride) {
+        ProxyProviderOverrideDialog(
+            initialOverrides = snapshot.settings.proxyProviderOverrides,
+            onDismiss = { showProviderOverride = false },
+            onSave = actions.onSaveProxyProviderOverrides,
         )
     }
 }

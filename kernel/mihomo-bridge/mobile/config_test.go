@@ -267,7 +267,7 @@ iptables:
 `
 	normalized, err := PrepareProfile(
 		imported, home, 42, 2080, 19097, "generated-secret", true, false, false,
-		false, "", "gvisor",
+		false, "", false, "", "gvisor",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -315,7 +315,7 @@ rules:
 `
 	normalized, err := PrepareProfile(
 		imported, home, 1, 2080, 19097, "secret", true, false, false,
-		false, "", "gvisor",
+		false, "", false, "", "gvisor",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -362,7 +362,7 @@ rules:
 
 	reapplied, err := PrepareProfile(
 		normalized, home, 1, 2080, 19097, "secret", true, false, false,
-		false, "", "gvisor",
+		false, "", false, "", "gvisor",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -376,6 +376,56 @@ rules:
 	}
 	if count != 1 {
 		t.Fatalf("reapplying PrepareProfile duplicated the built-in rule: %v", reappliedRules)
+	}
+}
+
+func TestPrepareProfileOverridesOnlyNamedProxyProvider(t *testing.T) {
+	home := t.TempDir()
+	installBundledYoutubeRule(t, home)
+	imported := `proxies:
+  - {name: local, type: socks5, server: example.com, port: 1080}
+proxy-groups:
+  - {name: proxy, type: select, proxies: [local]}
+proxy-providers:
+  订阅:
+    type: http
+    interval: 60
+    url: "https://old.example/subscription"
+  keep:
+    type: http
+    interval: 3600
+    url: "https://keep.example/providers.yaml"
+    path: "providers/keep.yaml"
+rules:
+  - MATCH,proxy
+`
+	normalized, err := PrepareProfile(
+		imported, home, 1, 2080, 19097, "secret", true, false, false,
+		false, "", true, `{"订阅":"https://sub.example/download/%E8%87%AA%E5%BB%BA?target=ClashMeta"}`, "mips",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := decodeYamlMap(t, normalized)
+	providers, _ := root["proxy-providers"].(map[string]any)
+	overridden, _ := providers["订阅"].(map[string]any)
+	if overridden["type"] != "http" || fmt.Sprint(overridden["interval"]) != "1800" {
+		t.Fatalf("unexpected overridden provider: %#v", overridden)
+	}
+	if overridden["url"] != "https://sub.example/download/%E8%87%AA%E5%BB%BA?target=ClashMeta" {
+		t.Fatalf("unexpected provider URL: %#v", overridden["url"])
+	}
+	if overridden["proxy"] != "DIRECT" {
+		t.Fatalf("provider proxy=%v, want DIRECT", overridden["proxy"])
+	}
+	health, _ := overridden["health-check"].(map[string]any)
+	if fmt.Sprint(health["enable"]) != "true" ||
+		health["url"] != "https://www.gstatic.com/generate_204" ||
+		fmt.Sprint(health["interval"]) != "300" {
+		t.Fatalf("unexpected provider health-check: %#v", health)
+	}
+	if _, ok := providers["keep"]; !ok {
+		t.Fatalf("override removed unrelated proxy provider: %#v", providers)
 	}
 }
 
@@ -408,7 +458,7 @@ dns:
 `
 	preserved, err := PrepareProfile(
 		imported, home, 1, 2080, 19097, "secret", false, false, false,
-		false, "", "gvisor",
+		false, "", false, "", "gvisor",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -433,7 +483,7 @@ dns:
 	}`
 	overridden, err := PrepareProfile(
 		imported, home, 1, 2080, 19097, "secret", false, false, false,
-		true, overrideJSON, "gvisor",
+		true, overrideJSON, false, "", "gvisor",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -489,7 +539,7 @@ tun:
 `, tc.mode)
 			normalized, err := PrepareProfile(
 				imported, home, 1, 2080, 19097, "secret", true, false, true,
-				false, "", "gvisor",
+				false, "", false, "", "gvisor",
 			)
 			if err != nil {
 				t.Fatal(err)
@@ -544,7 +594,7 @@ rules:
 	}`
 	normalized, err := PrepareProfile(
 		imported, home, 1, 2080, 19097, "secret", true, false, false,
-		true, overrideJSON, "gvisor",
+		true, overrideJSON, false, "", "gvisor",
 	)
 	if err != nil {
 		t.Fatalf("pinned mihomo rejected geosite:cn FakeIP filter: %v", err)
@@ -601,7 +651,7 @@ func TestPrepareProfileAcceptsReviewedRuleAnchorMetadata(t *testing.T) {
 	}
 	normalized, err := PrepareProfile(
 		string(content), home, 1, 2080, 19097, "secret", true, false, false,
-		false, "", "gvisor",
+		false, "", false, "", "gvisor",
 	)
 	if err != nil {
 		t.Fatalf("reviewed YAML anchor metadata was rejected: %v", err)
@@ -623,7 +673,7 @@ rules:
 `
 	normalized, err := PrepareProfile(
 		content, home, 1, 2080, 19097, "secret", true, false, false,
-		false, "", "mips",
+		false, "", false, "", "mips",
 	)
 	if err != nil {
 		t.Fatalf("mips TUN stack was rejected: %v", err)
@@ -706,7 +756,7 @@ func TestPinnedMihomoRejectsUnknownTopLevelField(t *testing.T) {
 	}
 }
 
-func TestProxyGroupOrderPutsManualGroupsFirstThenRuleOrder(t *testing.T) {
+func TestProxyGroupOrderFollowsActualRuleOrderThenProfileFallback(t *testing.T) {
 	content := `proxies:
   - {name: node, type: socks5, server: example.com, port: 1080}
 proxy-groups:
@@ -725,7 +775,7 @@ rules:
 		t.Fatal(err)
 	}
 	got := strings.Join(computeProxyGroupOrder(content, cfg), ",")
-	want := "manual-a,manual-b,auto-first,fallback-second,auto-tail"
+	want := "auto-first,fallback-second,auto-tail,manual-a,manual-b"
 	if got != want {
 		t.Fatalf("unexpected group order: got %s want %s", got, want)
 	}

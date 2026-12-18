@@ -26,6 +26,7 @@ data class AppUiActions(
     val onBlockedWifi: (Set<String>) -> Unit,
     val onDnsSettings: (String, String) -> Unit,
     val onDnsOverride: (DnsOverrideSettings, Boolean) -> Unit,
+    val onSaveProxyProviderOverrides: suspend (Map<String, String>) -> Unit,
     val onRuntimeMode: (RuntimeMode) -> Unit,
     val onTunMode: (TunImplementation) -> Unit,
     val onIpv6: (Boolean) -> Unit,

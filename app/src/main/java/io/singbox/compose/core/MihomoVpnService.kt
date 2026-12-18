@@ -23,6 +23,7 @@ import io.singbox.compose.data.AppSettings
 import io.singbox.compose.data.CacheManager
 import io.singbox.compose.data.ConfigBuilder
 import io.singbox.compose.data.ConfigRuntimeValues
+import io.singbox.compose.data.ProxyProviderOverrideCodec
 import io.singbox.compose.data.RuntimeMode
 import io.singbox.compose.data.TrafficSnapshot
 import io.singbox.compose.data.TunImplementation
@@ -280,6 +281,9 @@ class MihomoVpnService : VpnService() {
                 TunImplementation.MIPS -> "mips"
             }
             val vpnMode = settings.runtimeMode == RuntimeMode.VPN
+            val overrideProxyProviders = settings.proxyProviderOverrides.isNotEmpty()
+            val proxyProviderOverrideJson =
+                ProxyProviderOverrideCodec.toKernelJson(settings.proxyProviderOverrides)
             require(externalMihomo) {
                 "旧版内部节点配置已停用，请在节点/配置页导入完整 mihomo 链接"
             }
@@ -298,6 +302,8 @@ class MihomoVpnService : VpnService() {
                 ipv6 = settings.ipv6Enabled,
                 overrideDns = settings.dnsOverrideEnabled,
                 dnsOverrideJson = settings.dnsOverrideConfig.toKernelJson(),
+                overrideProxyProviders = overrideProxyProviders,
+                proxyProviderOverrideJson = proxyProviderOverrideJson,
                 stack = stack,
             )
             checkProxyPortAvailable(settings)
@@ -335,6 +341,8 @@ class MihomoVpnService : VpnService() {
                     ipv6 = settings.ipv6Enabled,
                     overrideDns = settings.dnsOverrideEnabled,
                     dnsOverrideJson = settings.dnsOverrideConfig.toKernelJson(),
+                    overrideProxyProviders = overrideProxyProviders,
+                    proxyProviderOverrideJson = proxyProviderOverrideJson,
                     stack = stack,
                 )
                 MihomoNative.start(normalized, home.absolutePath)

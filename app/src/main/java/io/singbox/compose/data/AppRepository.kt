@@ -109,6 +109,9 @@ class AppRepository(private val context: Context) {
                         ?.let(::JSONObject)
                 }.getOrNull(),
             ),
+            proxyProviderOverrides = ProxyProviderOverrideCodec.decode(
+                preferences.getString(KEY_PROXY_PROVIDER_OVERRIDES, null),
+            ),
             runtimeMode = enumValue(
                 preferences.getString(KEY_RUNTIME_MODE, RuntimeMode.VPN.name),
                 RuntimeMode.VPN,
@@ -287,6 +290,10 @@ class AppRepository(private val context: Context) {
             .putString(KEY_REMOTE_DNS, settings.remoteDns)
             .putBoolean(KEY_DNS_OVERRIDE_ENABLED, settings.dnsOverrideEnabled)
             .putString(KEY_DNS_OVERRIDE_CONFIG, settings.dnsOverrideConfig.toJson().toString())
+            .putString(
+                KEY_PROXY_PROVIDER_OVERRIDES,
+                ProxyProviderOverrideCodec.encode(settings.proxyProviderOverrides),
+            )
             .putString(KEY_RUNTIME_MODE, settings.runtimeMode.name)
             .putString(KEY_TUN_IMPLEMENTATION, settings.tunImplementation.name)
             .putBoolean(KEY_IPV6_ENABLED, settings.ipv6Enabled)
@@ -678,6 +685,7 @@ class AppRepository(private val context: Context) {
         const val KEY_DNS_POLICY_VERSION = "dns_policy_version"
         const val KEY_DNS_OVERRIDE_ENABLED = "dns_override_enabled"
         const val KEY_DNS_OVERRIDE_CONFIG = "dns_override_config"
+        const val KEY_PROXY_PROVIDER_OVERRIDES = "proxy_provider_overrides"
         const val KEY_RUNTIME_MODE = "runtime_mode"
         const val KEY_TUN_IMPLEMENTATION = "tun_implementation"
         const val KEY_TUN_DEFAULT_POLICY_VERSION = "tun_default_policy_version"

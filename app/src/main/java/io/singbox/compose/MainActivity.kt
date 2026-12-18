@@ -161,6 +161,11 @@ class MainActivity : ComponentActivity() {
                                     restartVpnNow()
                                 }
                             },
+                            onSaveProxyProviderOverrides = { overrides ->
+                                viewModel.setProxyProviderOverrides(overrides)
+                                viewModel.awaitPersistence()
+                                restartVpnNow()
+                            },
                             onRuntimeMode = {
                                 viewModel.setRuntimeMode(it)
                                 markRestartRequiredIfActive()

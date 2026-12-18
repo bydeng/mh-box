@@ -274,6 +274,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 ipv6 = settings.ipv6Enabled,
                 overrideDns = settings.dnsOverrideEnabled,
                 dnsOverrideJson = settings.dnsOverrideConfig.toKernelJson(),
+                overrideProxyProviders = false,
+                proxyProviderOverrideJson = "{}",
                 stack = when (settings.tunImplementation) {
                     io.singbox.compose.data.TunImplementation.GVISOR -> "gvisor"
                     io.singbox.compose.data.TunImplementation.SYSTEM -> "system"
@@ -335,6 +337,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setDnsOverrideConfig(config: io.singbox.compose.data.DnsOverrideSettings) {
         updateSettings { it.copy(dnsOverrideConfig = config) }
+    }
+
+    fun setProxyProviderOverrides(overrides: Map<String, String>) {
+        val normalized = io.singbox.compose.data.ProxyProviderOverrideCodec
+            .normalizedOrThrow(overrides)
+        updateSettings { it.copy(proxyProviderOverrides = normalized) }
     }
 
     fun setRuntimeMode(mode: io.singbox.compose.data.RuntimeMode) {
