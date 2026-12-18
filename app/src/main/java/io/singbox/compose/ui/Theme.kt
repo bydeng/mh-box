@@ -21,8 +21,6 @@ import androidx.core.view.WindowCompat
 import io.singbox.compose.data.ThemeMode
 import io.singbox.compose.ui.design.AppRadii
 import io.singbox.compose.ui.design.AppSpacing
-import io.singbox.compose.ui.design.AppStatusPalette
-import io.singbox.compose.ui.design.LocalAppStatusPalette
 
 object MorandiPalette {
     val Sage = Color(0xFF4F6B5C)
@@ -251,23 +249,10 @@ fun MorandiTheme(themeMode: ThemeMode, content: @Composable () -> Unit) {
         ThemeMode.DARK -> true
     }
     val semantic = if (dark) DarkSemanticColors else LightSemanticColors
-    val statusPalette = AppStatusPalette(
-        connected = semantic.statusConnected,
-        connecting = semantic.powerConnectingStart,
-        disconnected = semantic.subtle,
-        latencyLow = semantic.sage,
-        latencyMedium = semantic.sand,
-        latencyHigh = semantic.rose,
-        latencyUnavailable = semantic.subtle,
-        success = semantic.sage,
-        warning = semantic.sand,
-        error = semantic.rose,
-    )
 
     CompositionLocalProvider(
         LocalSemanticColors provides semantic,
         LocalIsDarkTheme provides dark,
-        LocalAppStatusPalette provides statusPalette,
     ) {
         MaterialTheme(
             colorScheme = if (dark) DarkColors else LightColors,
