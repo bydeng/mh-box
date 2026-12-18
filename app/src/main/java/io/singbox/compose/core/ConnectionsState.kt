@@ -23,13 +23,43 @@ data class ConnectionInfo(
 data class ConnectionsSnapshot(
     val connections: List<ConnectionInfo> = emptyList(),
 ) {
-    val activeConnections: List<ConnectionInfo> = connections.filter { it.connected }
+    private val derived: Derived
 
-    val closedConnections: List<ConnectionInfo> = connections.filterNot { it.connected }
+    init {
+        val active = ArrayList<ConnectionInfo>(connections.size)
+        val closed = ArrayList<ConnectionInfo>()
+        var uploadBytes = 0L
+        var downloadBytes = 0L
+        connections.forEach { connection ->
+            if (connection.connected) {
+                active += connection
+                uploadBytes += connection.uploadBytes
+                downloadBytes += connection.downloadBytes
+            } else {
+                closed += connection
+            }
+        }
+        derived = Derived(active, closed, uploadBytes, downloadBytes)
+    }
 
-    val activeUploadBytes: Long = activeConnections.sumOf { it.uploadBytes }
+    val activeConnections: List<ConnectionInfo>
+        get() = derived.active
 
-    val activeDownloadBytes: Long = activeConnections.sumOf { it.downloadBytes }
+    val closedConnections: List<ConnectionInfo>
+        get() = derived.closed
+
+    val activeUploadBytes: Long
+        get() = derived.uploadBytes
+
+    val activeDownloadBytes: Long
+        get() = derived.downloadBytes
+
+    private data class Derived(
+        val active: List<ConnectionInfo>,
+        val closed: List<ConnectionInfo>,
+        val uploadBytes: Long,
+        val downloadBytes: Long,
+    )
 }
 
 object ConnectionsBus {
@@ -64,16 +94,30 @@ class ConnectionEventTracker(
 
     fun upsert(connection: ConnectionInfo) {
         synchronized(lock) {
-            val current = connection.copy(connected = true, closedAt = 0)
+            val current = if (connection.connected && connection.closedAt == 0L) {
+                connection
+            } else {
+                connection.copy(connected = true, closedAt = 0)
+            }
             val previous = active[current.id]
             active[current.id] = if (previous == null) {
                 current
             } else {
-                current.copy(
-                    uploadBytes = maxOf(previous.uploadBytes, current.uploadBytes),
-                    downloadBytes = maxOf(previous.downloadBytes, current.downloadBytes),
-                    createdAt = previous.createdAt.takeIf { it > 0 } ?: current.createdAt,
-                )
+                val uploadBytes = maxOf(previous.uploadBytes, current.uploadBytes)
+                val downloadBytes = maxOf(previous.downloadBytes, current.downloadBytes)
+                val createdAt = previous.createdAt.takeIf { it > 0 } ?: current.createdAt
+                if (uploadBytes == current.uploadBytes &&
+                    downloadBytes == current.downloadBytes &&
+                    createdAt == current.createdAt
+                ) {
+                    current
+                } else {
+                    current.copy(
+                        uploadBytes = uploadBytes,
+                        downloadBytes = downloadBytes,
+                        createdAt = createdAt,
+                    )
+                }
             }
         }
     }
@@ -86,13 +130,13 @@ class ConnectionEventTracker(
         if (id.isBlank()) return
         synchronized(lock) {
             val previous = active.remove(id)
-            val fromEvent = closing?.copy(
-                id = id,
-                connected = false,
-                closedAt = closedAt.takeIf { it > 0 } ?: closing.closedAt,
-            )
+            val fromEvent = closing
             val base = previous ?: fromEvent ?: return
+            val finalizedClosedAt = closedAt.takeIf { it > 0 }
+                ?: fromEvent?.closedAt?.takeIf { it > 0 }
+                ?: System.currentTimeMillis()
             val finalized = base.copy(
+                id = id,
                 host = fromEvent?.host
                     ?.takeIf { it.isNotBlank() && it != "未知目标" }
                     ?: base.host,
@@ -105,9 +149,7 @@ class ConnectionEventTracker(
                 uploadBytes = maxOf(base.uploadBytes, fromEvent?.uploadBytes ?: 0),
                 downloadBytes = maxOf(base.downloadBytes, fromEvent?.downloadBytes ?: 0),
                 connected = false,
-                closedAt = closedAt.takeIf { it > 0 }
-                    ?: fromEvent?.closedAt
-                    ?: System.currentTimeMillis(),
+                closedAt = finalizedClosedAt,
             )
             closed.removeAll { it.id == id }
             closed.addFirst(finalized)

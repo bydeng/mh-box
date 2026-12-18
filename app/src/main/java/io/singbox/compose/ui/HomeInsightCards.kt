@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -379,19 +380,13 @@ internal fun HomeIpInfoCard() {
 internal fun HomeClashInfoCard(
     snapshot: UiSnapshot,
     connection: VpnConnectionState,
+    uptimeNow: State<Long>,
     onRestartConnection: () -> Unit,
     onOpenRules: () -> Unit,
 ) {
     val clashInfo by ClashInfoBus.state.collectAsStateWithLifecycle()
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(connection.status, connection.startedAt) {
-        while (connection.status == VpnStatus.CONNECTED) {
-            now = System.currentTimeMillis()
-            delay(1_000L)
-        }
-    }
     val uptime = if (connection.status == VpnStatus.CONNECTED && connection.startedAt > 0) {
-        ((now - connection.startedAt) / 1000L).coerceAtLeast(0L)
+        ((uptimeNow.value - connection.startedAt) / 1000L).coerceAtLeast(0L)
     } else {
         0L
     }

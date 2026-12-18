@@ -43,18 +43,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.random.Random
@@ -469,78 +469,96 @@ class MihomoVpnService : VpnService() {
     private fun startControllerPolling() {
         pollJob?.cancel()
         pollJob = scope.launch {
+            val scheduleChanges = Channel<Unit>(Channel.CONFLATED)
+            val consumerObserver = launch {
+                combine(AppForegroundState.state, ControllerPolling.state) { foreground, active ->
+                    if (foreground) active else emptySet()
+                }
+                    .distinctUntilChanged()
+                    .collect { scheduleChanges.trySend(Unit) }
+            }
             var consecutiveFailures = 0
             var nextConnectionPoll = 0L
             var nextProxyPoll = 0L
-            while (isActive && coreStarted && !stopping.get()) {
-                val consumers = if (AppForegroundState.isForeground) {
-                    ControllerPolling.state.value
-                } else {
-                    emptySet()
-                }
-                if (consumers.isEmpty()) {
-                    delay(500)
-                    continue
-                }
-                val now = System.currentTimeMillis()
-                var failed = false
-                val needsConnections =
-                    ControllerConsumer.CONNECTIONS in consumers ||
-                        ControllerConsumer.TRAFFIC in consumers
-                if (needsConnections && now >= nextConnectionPoll) {
-                    runCatching {
-                        pollConnections(
-                            trackConnections = ControllerConsumer.CONNECTIONS in consumers,
-                        )
-                    }.onSuccess {
-                        nextConnectionPoll = now + if (ControllerConsumer.CONNECTIONS in consumers) {
-                            CONNECTION_POLL_INTERVAL_MS
-                        } else {
-                            TRAFFIC_POLL_INTERVAL_MS
+            try {
+                while (isActive && coreStarted && !stopping.get()) {
+                    val consumers = if (AppForegroundState.isForeground) {
+                        ControllerPolling.state.value
+                    } else {
+                        emptySet()
+                    }
+                    if (consumers.isEmpty()) {
+                        scheduleChanges.receive()
+                        continue
+                    }
+                    val now = System.currentTimeMillis()
+                    var failed = false
+                    val needsConnections =
+                        ControllerConsumer.CONNECTIONS in consumers ||
+                            ControllerConsumer.TRAFFIC in consumers
+                    if (needsConnections && now >= nextConnectionPoll) {
+                        runCatching {
+                            pollConnections(
+                                trackConnections = ControllerConsumer.CONNECTIONS in consumers,
+                            )
+                        }.onSuccess {
+                            nextConnectionPoll =
+                                now + if (ControllerConsumer.CONNECTIONS in consumers) {
+                                    CONNECTION_POLL_INTERVAL_MS
+                                } else {
+                                    TRAFFIC_POLL_INTERVAL_MS
+                                }
+                        }.onFailure {
+                            failed = true
+                            Log.w(TAG, "mihomo connections poll failed: ${it.message}")
                         }
-                    }.onFailure {
-                        failed = true
-                        Log.w(TAG, "mihomo connections poll failed: ${it.message}")
+                    }
+                    if (ControllerConsumer.PROXY_GROUPS in consumers && now >= nextProxyPoll) {
+                        runCatching { refreshProxyGroups() }
+                            .onSuccess { nextProxyPoll = now + PROXY_GROUP_POLL_INTERVAL_MS }
+                            .onFailure {
+                                failed = true
+                                Log.w(TAG, "mihomo proxy group poll failed: ${it.message}")
+                            }
+                    }
+                    if (failed) {
+                        consecutiveFailures++
+                        val backoff = (1L shl (consecutiveFailures - 1).coerceAtMost(5))
+                            .times(1_000L)
+                            .coerceAtMost(MAX_POLL_BACKOFF_MS)
+                        delay(backoff)
+                    } else {
+                        consecutiveFailures = 0
+                        val waitMs = nextControllerPollDelayMs(
+                            consumers = consumers,
+                            nextConnectionPoll = nextConnectionPoll,
+                            nextProxyPoll = nextProxyPoll,
+                            now = System.currentTimeMillis(),
+                        ) ?: continue
+                        val pacedWaitMs = maxOf(waitMs, POLL_LOOP_DELAY_MS)
+                        if (pacedWaitMs > 0) {
+                            withTimeoutOrNull(pacedWaitMs) { scheduleChanges.receive() }
+                        }
                     }
                 }
-                if (ControllerConsumer.PROXY_GROUPS in consumers && now >= nextProxyPoll) {
-                    runCatching { refreshProxyGroups() }
-                        .onSuccess { nextProxyPoll = now + PROXY_GROUP_POLL_INTERVAL_MS }
-                        .onFailure {
-                            failed = true
-                            Log.w(TAG, "mihomo proxy group poll failed: ${it.message}")
-                        }
-                }
-                if (failed) {
-                    consecutiveFailures++
-                    val backoff = (1L shl (consecutiveFailures - 1).coerceAtMost(5))
-                        .times(1_000L)
-                        .coerceAtMost(MAX_POLL_BACKOFF_MS)
-                    delay(backoff)
-                } else {
-                    consecutiveFailures = 0
-                    delay(POLL_LOOP_DELAY_MS)
-                }
+            } finally {
+                consumerObserver.cancel()
+                scheduleChanges.close()
             }
         }
     }
 
     private fun pollConnections(trackConnections: Boolean) {
         val body = controllerRequest("GET", "/connections")
+        if (!trackConnections) {
+            val totals = ConnectionTotalsParser.parse(body)
+            publishTraffic(totals.uploadBytes, totals.downlinkBytes)
+            return
+        }
         val root = JSONObject(body)
         val upload = root.optLong("uploadTotal", 0).coerceAtLeast(0)
         val download = root.optLong("downloadTotal", 0).coerceAtLeast(0)
-        if (lastUploadTotal >= 0) {
-            ConnectionStateBus.updateTraffic(
-                TrafficSnapshot(
-                    uplink = (upload - lastUploadTotal).coerceAtLeast(0),
-                    downlink = (download - lastDownloadTotal).coerceAtLeast(0),
-                ),
-            )
-        }
-        lastUploadTotal = upload
-        lastDownloadTotal = download
-        if (!trackConnections) return
+        publishTraffic(upload, download)
 
         val current = linkedMapOf<String, ConnectionInfo>()
         val connections = root.optJSONArray("connections") ?: JSONArray()
@@ -559,6 +577,19 @@ class MihomoVpnService : VpnService() {
         previousConnections.clear()
         previousConnections.putAll(current)
         ConnectionsBus.update(connectionEvents.snapshot())
+    }
+
+    private fun publishTraffic(upload: Long, download: Long) {
+        if (lastUploadTotal >= 0) {
+            ConnectionStateBus.updateTraffic(
+                TrafficSnapshot(
+                    uplink = (upload - lastUploadTotal).coerceAtLeast(0),
+                    downlink = (download - lastDownloadTotal).coerceAtLeast(0),
+                ),
+            )
+        }
+        lastUploadTotal = upload
+        lastDownloadTotal = download
     }
 
     private fun refreshProxyGroupsWithFeedback() {
@@ -637,21 +668,16 @@ class MihomoVpnService : VpnService() {
                 ?.distinct()
                 .orEmpty()
             require(members.isNotEmpty()) { "策略组没有可测速节点" }
-            val concurrency = Semaphore(MAX_PROXY_DELAY_CONCURRENCY)
-            coroutineScope {
-                members.mapIndexed { index, member ->
-                    async {
-                        concurrency.withPermit {
-                            // Stagger only the first request; retries release
-                            // their semaphore slot like Clash Verge Rev.
-                            if (index > 0) delay(Random.nextLong(MAX_DELAY_STAGGER_MS))
-                            measureProxyDelay(
-                                proxy = member.first,
-                                providerName = member.second,
-                            )
-                        }
-                    }
-                }.awaitAll()
+            boundedMapIndexed(
+                items = members,
+                concurrency = MAX_PROXY_DELAY_CONCURRENCY,
+            ) { index, member ->
+                // Stagger only the first request like Clash Verge Rev.
+                if (index > 0) delay(Random.nextLong(MAX_DELAY_STAGGER_MS))
+                measureProxyDelay(
+                    proxy = member.first,
+                    providerName = member.second,
+                )
             }
             refreshProxyGroups()
         }.onFailure {
@@ -1027,6 +1053,29 @@ class MihomoVpnService : VpnService() {
 }
 
 internal const val ACTIVE_PROFILE_PREFIX = "@mihomo-profile:"
+
+internal fun nextControllerPollDelayMs(
+    consumers: Set<ControllerConsumer>,
+    nextConnectionPoll: Long,
+    nextProxyPoll: Long,
+    now: Long,
+): Long? {
+    if (consumers.isEmpty()) return null
+    var nextDeadline = Long.MAX_VALUE
+    if (ControllerConsumer.CONNECTIONS in consumers ||
+        ControllerConsumer.TRAFFIC in consumers
+    ) {
+        nextDeadline = minOf(nextDeadline, nextConnectionPoll)
+    }
+    if (ControllerConsumer.PROXY_GROUPS in consumers) {
+        nextDeadline = minOf(nextDeadline, nextProxyPoll)
+    }
+    return if (nextDeadline == Long.MAX_VALUE) {
+        null
+    } else {
+        (nextDeadline - now).coerceAtLeast(0L)
+    }
+}
 
 internal fun shouldSkipTunnelStart(
     action: String?,

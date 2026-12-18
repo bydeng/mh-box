@@ -111,6 +111,13 @@ fun HomeScreen(
     val selectedName = externalSelected?.name
         ?: legacySelected?.compactDisplayName().orEmpty()
     val semantic = AppSemanticColors
+    val uptimeNow = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(connection.status, connection.startedAt) {
+        while (connection.status == VpnStatus.CONNECTED) {
+            uptimeNow.longValue = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -138,6 +145,7 @@ fun HomeScreen(
             connection = connection,
             selectedName = selectedName,
             onToggle = onToggleConnection,
+            uptimeNow = uptimeNow,
         )
 
         Spacer(Modifier.height(11.dp))
@@ -155,6 +163,7 @@ fun HomeScreen(
         HomeClashInfoCard(
             snapshot = snapshot,
             connection = connection,
+            uptimeNow = uptimeNow,
             onRestartConnection = onRestartConnection,
             onOpenRules = onOpenRules,
         )
@@ -166,6 +175,7 @@ private fun ConnectionHero(
     connection: VpnConnectionState,
     selectedName: String,
     onToggle: () -> Unit,
+    uptimeNow: State<Long>,
 ) {
     val semantic = AppSemanticColors
     val dark = LocalIsDarkTheme.current
@@ -188,15 +198,8 @@ private fun ConnectionHero(
         animationSpec = tween(220),
         label = "connectionStatusColor",
     )
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(connection.status, connection.startedAt) {
-        while (connection.status == VpnStatus.CONNECTED) {
-            now = System.currentTimeMillis()
-            delay(1_000)
-        }
-    }
     val elapsed = if (connected && connection.startedAt > 0) {
-        ((now - connection.startedAt) / 1_000).coerceAtLeast(0)
+        ((uptimeNow.value - connection.startedAt) / 1_000).coerceAtLeast(0)
     } else {
         0L
     }
@@ -253,7 +256,7 @@ private fun ConnectionHero(
     )
 
     val rippleProgress = rememberLoop(
-        active = animateConnection,
+        active = connecting,
         initial = 0f,
         target = 1f,
         durationMs = 2_100,
@@ -262,7 +265,7 @@ private fun ConnectionHero(
         label = "rippleProgress",
     )
     val connectingRotation = rememberLoop(
-        active = animateConnection,
+        active = connecting,
         initial = 0f,
         target = 360f,
         durationMs = 1_000,
