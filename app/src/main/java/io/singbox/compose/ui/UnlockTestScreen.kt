@@ -1,17 +1,15 @@
 package io.singbox.compose.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +61,11 @@ import kotlinx.coroutines.launch
 private val UNLOCK_TIME_FORMATTER =
     DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
         .withZone(ZoneId.systemDefault())
+
+private val UnlockSuccessBorderLight = Color(0xFF2E7A54)
+private val UnlockSuccessBorderDark = Color(0xFF7BC69D)
+private val UnlockFailureBorderLight = Color(0xFFA94747)
+private val UnlockFailureBorderDark = Color(0xFFF08C8C)
 
 @Composable
 fun UnlockTestScreen(
@@ -234,6 +238,7 @@ private fun UnlockServiceCard(
     val dark = LocalIsDarkTheme.current
     val shape = RoundedCornerShape(AppDimens.CardCorner)
     val tone = unlockTone(result.state, testing, semantic)
+    val resultBorderColor = unlockResultBorderColor(result.state, testing, dark)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -242,30 +247,33 @@ private fun UnlockServiceCard(
         shape = shape,
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = AppDimens.CardElevation,
-        border = BorderStroke(AppDimens.BorderWidth, AppSemanticColors.cardBorder(dark)),
+        border = BorderStroke(
+            width = if (resultBorderColor != null) 1.5.dp else AppDimens.BorderWidth,
+            color = resultBorderColor ?: AppSemanticColors.cardBorder(dark),
+        ),
         tonalElevation = 0.dp,
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min)
-                .clip(shape),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .fillMaxHeight()
-                    .background(tone),
-            )
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 11.dp, end = 7.dp, top = 5.dp, bottom = 5.dp),
+                    .padding(start = 14.dp, end = 7.dp, top = 5.dp, bottom = 5.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    Image(
+                        painter = painterResource(unlockServiceIcon(service)),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(6.dp)),
+                        contentScale = ContentScale.Crop,
+                    )
                     Text(
                         service.displayName,
                         modifier = Modifier.weight(1f),
@@ -343,6 +351,40 @@ private fun UnlockServiceCard(
                 )
             }
         }
+    }
+}
+
+@DrawableRes
+private fun unlockServiceIcon(service: UnlockService): Int = when (service) {
+    UnlockService.BILIBILI_MAINLAND,
+    UnlockService.BILIBILI_HK_MC_TW -> R.drawable.ic_service_bilibili
+    UnlockService.CHATGPT_WEB -> R.drawable.ic_service_chatgpt
+    UnlockService.CLAUDE -> R.drawable.ic_service_claude
+    UnlockService.GEMINI -> R.drawable.ic_service_gemini
+    UnlockService.MUSE_AI -> R.drawable.ic_service_muse_ai
+    UnlockService.YOUTUBE_PREMIUM -> R.drawable.ic_service_youtube
+    UnlockService.BAHAMUT_ANIME -> R.drawable.ic_service_bahamut
+    UnlockService.NETFLIX -> R.drawable.ic_service_netflix
+    UnlockService.DISNEY_PLUS -> R.drawable.ic_service_disney_plus
+    UnlockService.PRIME_VIDEO -> R.drawable.ic_service_prime_video
+    UnlockService.SPOTIFY -> R.drawable.ic_service_spotify
+    UnlockService.TIKTOK -> R.drawable.ic_service_tiktok
+}
+
+internal fun unlockResultBorderColor(
+    state: UnlockState,
+    testing: Boolean,
+    dark: Boolean,
+): Color? {
+    if (testing) return null
+    return when (state) {
+        UnlockState.YES -> if (dark) UnlockSuccessBorderDark else UnlockSuccessBorderLight
+        UnlockState.NO, UnlockState.FAILED ->
+            if (dark) UnlockFailureBorderDark else UnlockFailureBorderLight
+        UnlockState.PENDING,
+        UnlockState.TESTING,
+        UnlockState.RISKY,
+        UnlockState.SOON -> null
     }
 }
 
