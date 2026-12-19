@@ -20,10 +20,8 @@ object WifiSsidReader {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val connectivity = context.applicationContext
                 .getSystemService(ConnectivityManager::class.java)
-            connectivity?.allNetworks?.forEach { network ->
-                val capabilities = connectivity.getNetworkCapabilities(network)
-                fromCapabilities(capabilities)?.let { return it }
-            }
+            val network = connectivity?.activeNetwork ?: return null
+            return fromCapabilities(connectivity.getNetworkCapabilities(network))
         }
         val manager = context.applicationContext
             .getSystemService(Context.WIFI_SERVICE) as? WifiManager

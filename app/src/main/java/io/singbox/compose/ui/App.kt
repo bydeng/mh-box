@@ -18,13 +18,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,6 +78,9 @@ import io.singbox.compose.data.SubscriptionDraft
 import io.singbox.compose.data.ThemeMode
 import io.singbox.compose.data.UiSnapshot
 import io.singbox.compose.data.TunImplementation
+import io.singbox.compose.ui.design.AppControlSizes
+import io.singbox.compose.ui.design.AppRadii
+import io.singbox.compose.ui.design.AppSpacing
 import kotlinx.coroutines.launch
 
 private enum class AppTab(
@@ -241,7 +246,7 @@ fun SingBoxApp(
                                         if (connection.status == VpnStatus.CONNECTED ||
                                             connection.status == VpnStatus.CONNECTING
                                         ) {
-                                            ServiceController.stop(context)
+                                            actions.onStopConnection()
                                         } else if (snapshot.selectedMihomoProfile == null) {
                                             scope.launch {
                                                 snackbar.showSnackbar("请先导入并启用一个 mihomo 配置")
@@ -325,41 +330,88 @@ private fun RestartConnectionBanner(
         enter = fadeIn(tween(180)) + expandVertically(tween(220)),
         exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
     ) {
-        Surface(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 4.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-            shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
-            ),
+                .padding(
+                    horizontal = AppSpacing.BannerHorizontal,
+                    vertical = AppSpacing.Xs,
+                ),
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            val stacked = shouldStackInlineActions(
+                availableWidth = maxWidth,
+                fontScale = LocalDensity.current.fontScale,
+                minInlineWidth = 240.dp,
+            )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(AppRadii.CardLarge),
+                border = BorderStroke(
+                    AppDimens.BorderWidth,
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                ),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "网络设置已修改",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    Text(
-                        "需要重启连接后生效",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
-                    )
+                if (stacked) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = AppSpacing.BannerInnerHorizontal,
+                                vertical = AppSpacing.BannerInnerVertical,
+                            ),
+                    ) {
+                        RestartConnectionBannerText()
+                        Spacer(Modifier.height(AppSpacing.Sm))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            HeaderCapsuleButton(
+                                text = "立即重启",
+                                onClick = onRestart,
+                                primary = true,
+                                iconRes = R.drawable.ic_restart,
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = AppSpacing.BannerInnerHorizontal,
+                                vertical = AppSpacing.BannerInnerVertical,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RestartConnectionBannerText(modifier = Modifier.weight(1f))
+                        HeaderCapsuleButton(
+                            text = "立即重启",
+                            onClick = onRestart,
+                            primary = true,
+                            iconRes = R.drawable.ic_restart,
+                        )
+                    }
                 }
-                HeaderCapsuleButton(
-                    text = "立即重启",
-                    onClick = onRestart,
-                    primary = true,
-                    iconRes = R.drawable.ic_restart,
-                )
             }
         }
+    }
+}
+
+@Composable
+private fun RestartConnectionBannerText(modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(
+            "网络设置已修改",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+        Text(
+            "需要重启连接后生效",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
+        )
     }
 }
 
@@ -373,19 +425,22 @@ private fun BottomBar(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 17.dp, vertical = 6.dp),
+            .padding(
+                horizontal = AppSpacing.BottomBarHorizontal,
+                vertical = AppSpacing.BottomBarVertical,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp),
+                .heightIn(min = AppControlSizes.BottomBarMinHeight),
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-            shape = RoundedCornerShape(25.dp),
+            shape = RoundedCornerShape(AppRadii.BottomBar),
             shadowElevation = 12.dp,
             tonalElevation = 0.dp,
             border = BorderStroke(
-                1.dp,
+                AppDimens.BorderWidth,
                 AppSemanticColors.line.copy(
                     alpha = if (LocalIsDarkTheme.current) 0.75f else 0.45f,
                 ),
@@ -393,8 +448,8 @@ private fun BottomBar(
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(5.dp),
+                    .fillMaxWidth()
+                    .padding(AppSpacing.BottomBarInset),
             ) {
                 AppTab.entries.forEach { tab ->
                     val active = tab == selected
@@ -415,16 +470,19 @@ private fun BottomBar(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(19.dp))
+                            .heightIn(min = AppControlSizes.BottomBarItemMinHeight)
+                            .clip(RoundedCornerShape(AppRadii.BottomBarItem))
                             .background(container)
                             .then(
                                 if (active) {
                                     Modifier.drawBehind {
                                         drawRoundRect(
                                             color = activeOutline.copy(alpha = 0.14f),
-                                            cornerRadius = CornerRadius(19.dp.toPx(), 19.dp.toPx()),
-                                            style = Stroke(width = 1.dp.toPx()),
+                                            cornerRadius = CornerRadius(
+                                                AppRadii.BottomBarItem.toPx(),
+                                                AppRadii.BottomBarItem.toPx(),
+                                            ),
+                                            style = Stroke(width = AppDimens.BorderWidth.toPx()),
                                         )
                                     }
                                 } else {
@@ -432,7 +490,7 @@ private fun BottomBar(
                                 },
                             )
                             .clickable { onSelect(tab) }
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = AppSpacing.BottomBarItemVertical),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -447,7 +505,7 @@ private fun BottomBar(
                         Spacer(Modifier.size(3.dp))
                         Text(
                             tab.label,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                             color = labelColor,
                         )
                     }

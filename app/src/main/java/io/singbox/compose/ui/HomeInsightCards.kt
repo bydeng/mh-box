@@ -38,7 +38,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,7 +77,7 @@ internal fun HomeConfigurationCard(
         },
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -90,7 +89,7 @@ internal fun HomeConfigurationCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 11.dp),
+                    .padding(horizontal = 12.dp),
             ) {
                 Text(
                     "配置",
@@ -107,8 +106,6 @@ internal fun HomeConfigurationCard(
                     modifier = Modifier.padding(top = 2.dp),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = semantic.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Icon(
@@ -138,7 +135,7 @@ internal fun HomeUnlockTestEntryCard(onClick: () -> Unit) {
         },
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -150,7 +147,7 @@ internal fun HomeUnlockTestEntryCard(onClick: () -> Unit) {
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 11.dp),
+                    .padding(horizontal = 12.dp),
             ) {
                 Text(
                     "解锁测试",
@@ -163,8 +160,6 @@ internal fun HomeUnlockTestEntryCard(onClick: () -> Unit) {
                     modifier = Modifier.padding(top = 2.dp),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = semantic.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Icon(
@@ -277,7 +272,6 @@ internal fun HomeIpInfoCard() {
                     trailing = {
                         IconButton(
                             onClick = { showIp = !showIp },
-                            modifier = Modifier.size(32.dp),
                         ) {
                             Icon(
                                 painterResource(
@@ -302,14 +296,12 @@ internal fun HomeIpInfoCard() {
                 )
                 IpInfoLine("时区", current.timezone.ifBlank { "Unknown" })
                 CompactDivider()
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
-                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         androidx.compose.material3.Switch(
@@ -326,7 +318,10 @@ internal fun HomeIpInfoCard() {
                             ).coerceAtLeast(0L)
                         Text(
                             "自动刷新" + if (autoRefresh) ": ${remaining}s" else "",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = AppTextSizes.ItemMeta,
+                                lineHeight = AppTextSizes.ItemMetaLine,
+                            ),
                             color = AppSemanticColors.muted,
                         )
                     }
@@ -334,10 +329,15 @@ internal fun HomeIpInfoCard() {
                         "${current.countryCode.ifBlank { "N/A" }}, " +
                             "${formatCoordinate(current.longitude)}, " +
                             formatCoordinate(current.latitude),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = AppTextSizes.ItemMeta,
+                            lineHeight = AppTextSizes.ItemMetaLine,
+                        ),
                         color = AppSemanticColors.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
                     )
                 }
             }
@@ -527,41 +527,59 @@ private fun IpInfoLine(
     monospace: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodySmall,
-            color = AppSemanticColors.muted,
-        )
-        Row(
+    val valueStyle = MaterialTheme.typography.bodySmall.copy(
+        fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
+    )
+    val valueColor = MaterialTheme.colorScheme.onSurface
+    if (trailing != null) {
+        Column(
             modifier = Modifier
-                .weight(1f)
-                .padding(start = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End,
+                .fillMaxWidth()
+                .padding(top = 2.dp, bottom = 6.dp),
         ) {
-            Text(
-                value,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (trailing != null) {
-                Spacer(Modifier.width(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppSemanticColors.muted,
+                )
+                Spacer(Modifier.weight(1f))
                 trailing()
             }
+            Text(
+                value,
+                modifier = Modifier.fillMaxWidth(),
+                style = valueStyle,
+                color = valueColor,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Start,
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodySmall,
+                color = AppSemanticColors.muted,
+            )
+            Text(
+                value,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp),
+                style = valueStyle,
+                color = valueColor,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.End,
+            )
         }
     }
 }
@@ -601,19 +619,22 @@ private fun ClashInfoLine(
             color = AppSemanticColors.muted,
         )
         Row(
-            modifier = Modifier.padding(start = 10.dp),
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.End,
         ) {
             Text(
                 value,
+                modifier = Modifier.weight(1f, fill = false),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
             )
             if (onClick != null) {
+                Spacer(Modifier.width(4.dp))
                 Icon(
                     painterResource(R.drawable.ic_arrow_right),
                     contentDescription = "查看规则",

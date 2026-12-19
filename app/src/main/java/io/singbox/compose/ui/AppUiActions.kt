@@ -36,4 +36,5 @@ data class AppUiActions(
     val onCloseAllConnections: () -> Unit,
     val onTheme: (ThemeMode) -> Unit,
     val onRestartConnection: () -> Unit,
+    val onStopConnection: () -> Unit,
 )

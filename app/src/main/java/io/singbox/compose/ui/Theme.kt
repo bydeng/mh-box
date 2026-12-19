@@ -119,15 +119,21 @@ val AppSemanticColors: SemanticColors
     @Composable get() = LocalSemanticColors.current
 
 object AppDimens {
-    val ScreenHorizontal = AppSpacing.Screen
+    // Compatibility layer: legacy names stay callable, values come from AppSpacing/AppRadii.
+    val ScreenHorizontal = AppSpacing.ScreenHorizontal
     val SectionSpacing = AppSpacing.Md
     val ListSpacing = AppSpacing.Xs
     val CardCorner = AppRadii.Card
     val LargeCardCorner = AppRadii.CardLarge
-    val ChipCorner = 13.dp
-    val BadgeCorner = 10.dp
+    val ChipCorner = AppRadii.Chip
+    val BadgeCorner = AppRadii.Badge
     val BorderWidth = 1.dp
     val CardElevation = 2.dp
+    val DialogCorner = AppRadii.Dialog
+    val DialogPadding = AppSpacing.DialogPadding
+    val DialogHorizontalPadding = AppSpacing.DialogHorizontal
+    val BottomBarCorner = AppRadii.BottomBar
+    val BottomBarItemCorner = AppRadii.BottomBarItem
 }
 
 object AppTextSizes {
@@ -144,7 +150,7 @@ object AppTextSizes {
 fun SemanticColors.cardBorder(dark: Boolean): Color =
     line.copy(alpha = if (dark) 0.68f else 0.58f)
 
-private val LightColors = lightColorScheme(
+internal val LightColors = lightColorScheme(
     primary = MorandiPalette.Sage,
     onPrimary = Color(0xFFF8FBF8),
     primaryContainer = Color(0xFFDCE7DF),
@@ -159,12 +165,19 @@ private val LightColors = lightColorScheme(
     onSurface = Color(0xFF373C38),
     surfaceVariant = Color(0xFFEEE9E1),
     onSurfaceVariant = Color(0xFF56615B),
+    surfaceContainerLowest = Color(0xFFFCFAF7),
+    surfaceContainerLow = Color(0xFFF5F1EB),
+    surfaceContainer = Color(0xFFF1ECE5),
+    surfaceContainerHigh = Color(0xFFEDE7DF),
+    surfaceContainerHighest = Color(0xFFEAE3DA),
     outline = Color(0xFF858078),
     error = MorandiPalette.Rose,
     onError = Color.White,
+    errorContainer = Color(0xFFF5DDE0),
+    onErrorContainer = Color(0xFF4A1E27),
 )
 
-private val DarkColors = darkColorScheme(
+internal val DarkColors = darkColorScheme(
     primary = Color(0xFF9DBBD3),
     onPrimary = Color(0xFF132331),
     primaryContainer = Color(0xFF29465B),
@@ -180,6 +193,11 @@ private val DarkColors = darkColorScheme(
     onSurface = Color(0xFFE7EDF3),
     surfaceVariant = Color(0xFF263442),
     onSurfaceVariant = Color(0xFFADBCCB),
+    surfaceContainerLowest = Color(0xFF0C1118),
+    surfaceContainerLow = Color(0xFF151E28),
+    surfaceContainer = Color(0xFF1B2733),
+    surfaceContainerHigh = Color(0xFF222F3D),
+    surfaceContainerHighest = Color(0xFF243240),
     outline = Color(0xFF587087),
     error = Color(0xFFD6A8B0),
     errorContainer = Color(0xFF4D3038),
@@ -235,8 +253,8 @@ private val AppTypography = Typography(
 
 private val AppShapes = Shapes(
     extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(AppDimens.BadgeCorner),
-    small = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-    medium = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+    small = androidx.compose.foundation.shape.RoundedCornerShape(AppRadii.Chip),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(AppRadii.CardLarge),
     large = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
     extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(32.dp),
 )

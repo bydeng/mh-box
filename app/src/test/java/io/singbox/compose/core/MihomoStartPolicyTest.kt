@@ -32,4 +32,26 @@ class MihomoStartPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun startAfterStopOrWhileStoppingIsNeverSkipped() {
+        assertFalse(
+            shouldSkipTunnelStart(
+                action = ServiceController.ACTION_START,
+                coreStarted = true,
+                sameConfig = true,
+                sameExternalMode = true,
+                desiredRunning = false,
+            ),
+        )
+        assertFalse(
+            shouldSkipTunnelStart(
+                action = ServiceController.ACTION_START,
+                coreStarted = true,
+                sameConfig = true,
+                sameExternalMode = true,
+                stopping = true,
+            ),
+        )
+    }
 }

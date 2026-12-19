@@ -12,9 +12,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -25,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -122,8 +124,6 @@ fun RulesScreen(
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = AppSemanticColors.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     HeaderIconButton(
@@ -271,6 +271,8 @@ private fun RuleRow(rule: ClashRuleState) {
     val semantic = AppSemanticColors
     val dark = LocalIsDarkTheme.current
     val proxyTone = ruleProxyTone(rule.proxy)
+    var expanded by remember(rule.index, rule.payload) { mutableStateOf(false) }
+    var canExpand by remember(rule.index, rule.payload) { mutableStateOf(false) }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -288,7 +290,7 @@ private fun RuleRow(rule: ClashRuleState) {
             Text(
                 (rule.index + 1).toString(),
                 modifier = Modifier
-                    .width(32.dp)
+                    .widthIn(min = 32.dp)
                     .padding(top = 2.dp),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 10.sp,
@@ -312,9 +314,30 @@ private fun RuleRow(rule: ClashRuleState) {
                         fontWeight = FontWeight.SemiBold,
                     ),
                     color = if (rule.disabled) semantic.muted else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { result ->
+                        if (!expanded) canExpand = result.hasVisualOverflow
+                    },
                 )
+                if (canExpand || expanded) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(
+                            onClick = { expanded = !expanded },
+                            modifier = Modifier.heightIn(min = 32.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                if (expanded) "收起" else "展开",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
                 FlowRow(
                     modifier = Modifier.padding(top = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -364,6 +387,7 @@ private fun RuleTag(
     background: Color,
 ) {
     Surface(
+        modifier = Modifier.widthIn(max = 220.dp),
         shape = CircleShape,
         color = background,
         tonalElevation = 0.dp,
@@ -372,13 +396,14 @@ private fun RuleTag(
             text,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 9.5.sp,
-                lineHeight = 12.sp,
+                fontSize = AppTextSizes.ItemMeta,
+                lineHeight = AppTextSizes.ItemMetaLine,
                 letterSpacing = 0.sp,
             ),
             color = foreground,
             fontWeight = FontWeight.Bold,
-            maxLines = 1,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

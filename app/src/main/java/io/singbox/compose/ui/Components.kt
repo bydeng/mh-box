@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -49,6 +51,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,7 +62,20 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.annotation.DrawableRes
 import io.singbox.compose.R
+import io.singbox.compose.ui.design.AppControlSizes
+import io.singbox.compose.ui.design.AppSpacing
 import java.util.Locale
+
+/**
+ * Keeps the legacy single-row layout while there is room. With a large system font
+ * or a genuinely narrow container, stacking action(s) beneath the text avoids
+ * squeezing the title/copy into an unusable column.
+ */
+internal fun shouldStackInlineActions(
+    availableWidth: Dp,
+    fontScale: Float,
+    minInlineWidth: Dp,
+): Boolean = fontScale > 1.2f || availableWidth < minInlineWidth
 
 @Composable
 fun BrandHeader(
@@ -173,7 +189,10 @@ fun SectionCard(
         tonalElevation = 0.dp,
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(
+                horizontal = AppSpacing.CardHorizontal,
+                vertical = AppSpacing.CardVertical,
+            ),
             content = content,
         )
     }
@@ -548,9 +567,9 @@ fun GroupedCard(
         shape = RoundedCornerShape(AppDimens.LargeCardCorner),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
-        shadowElevation = 2.dp,
+        shadowElevation = AppDimens.CardElevation,
         border = if (LocalIsDarkTheme.current) {
-            BorderStroke(1.dp, AppSemanticColors.line.copy(alpha = 0.55f))
+            BorderStroke(AppDimens.BorderWidth, AppSemanticColors.line.copy(alpha = 0.55f))
         } else {
             null
         },
@@ -639,12 +658,12 @@ fun UnifiedDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp),
-            shape = RoundedCornerShape(28.dp),
+                .padding(horizontal = AppSpacing.DialogHorizontal),
+            shape = RoundedCornerShape(AppDimens.DialogCorner),
             color = MaterialTheme.colorScheme.surface,
             shadowElevation = 18.dp,
         ) {
-            Column(modifier = Modifier.padding(20.dp)) {
+            Column(modifier = Modifier.padding(AppSpacing.DialogPadding)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -674,7 +693,7 @@ fun UnifiedDialog(
                         primary = true,
                     )
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(AppSpacing.DialogSectionGap))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -690,6 +709,108 @@ fun UnifiedDialog(
                 ) {
                     content()
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SecondaryDialogHeader(
+    title: String,
+    backEnabled: Boolean,
+    onBack: () -> Unit,
+    infoAvailable: Boolean,
+    onShowInfo: () -> Unit,
+    confirmText: String?,
+    confirmEnabled: Boolean,
+    onConfirm: (() -> Unit)?,
+) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val stacked = shouldStackInlineActions(
+            availableWidth = maxWidth,
+            fontScale = fontScale,
+            minInlineWidth = 280.dp,
+        )
+        val titleStyle = MaterialTheme.typography.headlineMedium.copy(
+            fontSize = 24.sp,
+            lineHeight = 30.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.3).sp,
+        )
+        val titleContent: @Composable (Modifier) -> Unit = { textModifier ->
+            Text(
+                title,
+                modifier = textModifier,
+                style = titleStyle,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        val backButton: @Composable () -> Unit = {
+            SoftIconButton(
+                onClick = { if (backEnabled) onBack() },
+                iconRes = R.drawable.ic_arrow_back,
+                contentDescription = "返回",
+            )
+        }
+        val actions: @Composable () -> Unit = {
+            if (infoAvailable) {
+                HeaderCapsuleButton(
+                    text = "说明",
+                    onClick = onShowInfo,
+                )
+            }
+            if (confirmText != null && onConfirm != null) {
+                Spacer(Modifier.size(AppSpacing.DialogActionGap))
+                HeaderCapsuleButton(
+                    text = confirmText,
+                    onClick = onConfirm,
+                    enabled = confirmEnabled,
+                    primary = true,
+                )
+            }
+        }
+        if (stacked) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = AppControlSizes.DialogHeaderMinHeight),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    backButton()
+                    titleContent(
+                        Modifier
+                            .weight(1f)
+                            .padding(start = AppSpacing.DialogTitleStart),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = AppSpacing.DialogStackGap),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    actions()
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = AppControlSizes.DialogHeaderMinHeight),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                backButton()
+                titleContent(
+                    Modifier
+                        .weight(1f)
+                        .padding(start = AppSpacing.DialogTitleStart),
+                )
+                actions()
             }
         }
     }
@@ -727,50 +848,20 @@ fun SecondaryDialog(
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .imePadding()
                     .padding(horizontal = AppDimens.ScreenHorizontal)
-                    .padding(bottom = 18.dp),
+                    .padding(bottom = AppSpacing.DialogBottom),
             ) {
-                Spacer(Modifier.height(9.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(42.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SoftIconButton(
-                        onClick = { if (backEnabled) onDismissRequest() },
-                        iconRes = R.drawable.ic_arrow_back,
-                        contentDescription = "返回",
-                    )
-                    Text(
-                        title,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(start = 10.dp),
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontSize = 24.sp,
-                            lineHeight = 30.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.3).sp,
-                        ),
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (infoText != null) {
-                        HeaderCapsuleButton(
-                            text = "说明",
-                            onClick = { showInfo = true },
-                        )
-                    }
-                    if (confirmText != null && onConfirm != null) {
-                        Spacer(Modifier.size(5.dp))
-                        HeaderCapsuleButton(
-                            text = confirmText,
-                            onClick = onConfirm,
-                            enabled = confirmEnabled,
-                            primary = true,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(AppSpacing.DialogHeaderTop))
+                SecondaryDialogHeader(
+                    title = title,
+                    backEnabled = backEnabled,
+                    onBack = onDismissRequest,
+                    infoAvailable = infoText != null,
+                    onShowInfo = { showInfo = true },
+                    confirmText = confirmText,
+                    confirmEnabled = confirmEnabled,
+                    onConfirm = onConfirm,
+                )
+                Spacer(Modifier.height(AppSpacing.DialogHeaderGap))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -828,7 +919,7 @@ fun HeaderCapsuleButton(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(34.dp),
+        modifier = modifier.heightIn(min = AppControlSizes.CapsuleMinHeight),
         shape = RoundedCornerShape(50),
         color = container,
         contentColor = content,
@@ -836,7 +927,10 @@ fun HeaderCapsuleButton(
         shadowElevation = 0.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp),
+            modifier = Modifier.padding(
+                horizontal = AppSpacing.CapsuleHorizontal,
+                vertical = AppSpacing.CapsuleVertical,
+            ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (iconRes != null) {
@@ -854,7 +948,8 @@ fun HeaderCapsuleButton(
                     lineHeight = 13.sp,
                 ),
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

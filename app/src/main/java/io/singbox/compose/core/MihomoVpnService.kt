@@ -88,8 +88,7 @@ class MihomoVpnService : VpnService() {
     private var latencyJob: Job? = null
     private var proxyGroupTestJob: Job? = null
     private var lifecycleJob: Job? = null
-    private var lastUploadTotal = -1L
-    private var lastDownloadTotal = -1L
+    private val trafficRateMeter = TrafficRateMeter()
     private val previousConnections = linkedMapOf<String, ConnectionInfo>()
     private val connectionEvents = ConnectionEventTracker()
     @Volatile
@@ -126,6 +125,8 @@ class MihomoVpnService : VpnService() {
                         coreStarted = coreStarted,
                         sameConfig = config == activeRawConfig,
                         sameExternalMode = external == activeExternalMihomo,
+                        desiredRunning = desiredRunning.get(),
+                        stopping = stopping.get(),
                     )
                 ) {
                     return START_STICKY
@@ -219,8 +220,7 @@ class MihomoVpnService : VpnService() {
         ClashInfoBus.clear()
         connectionEvents.clear()
         previousConnections.clear()
-        lastUploadTotal = -1L
-        lastDownloadTotal = -1L
+        trafficRateMeter.reset()
         val persistedConfig = if (externalMihomo) {
             repository.load().selectedMihomoProfileId?.let { "$ACTIVE_PROFILE_PREFIX$it" }
                 ?: rawConfig
@@ -345,13 +345,16 @@ class MihomoVpnService : VpnService() {
                     proxyProviderOverrideJson = proxyProviderOverrideJson,
                     stack = stack,
                 )
+                // From here on the native engine owns the duplicate. In
+                // particular, sing-tun closes it on some failed start paths;
+                // closing the same fd number again from Kotlin could hit an
+                // unrelated descriptor that has since reused that number.
+                // Keep Kotlin cleanup only for failures before this handoff.
+                pendingEngineFd = 0
                 MihomoNative.start(normalized, home.absolutePath)
                 proxyGroupOrder = runCatching {
                     JSONArray(MihomoNative.proxyGroupOrder()).stringsOrEmpty()
                 }.getOrDefault(emptyList())
-                // Ownership has transferred to sing-tun, which closes it in
-                // MihomoNative.stop().
-                pendingEngineFd = 0
             } finally {
                 if (pendingEngineFd > 0) {
                     runCatching {
@@ -432,8 +435,9 @@ class MihomoVpnService : VpnService() {
             }
             AppProxyMode.ALL -> runCatching { builder.addDisallowedApplication(packageName) }
         }
-        val network = getSystemService(ConnectivityManager::class.java).activeNetwork
-        network?.let { builder.setUnderlyingNetworks(arrayOf(it)) }
+        // Do not pin the tunnel to the network that happened to be active at
+        // start time. With no explicit underlying network, VpnService tracks
+        // Android's default network as Wi-Fi/cellular handovers occur.
         return builder.establish()
             ?: throw IllegalStateException("VPN 建立失败，请检查是否已有其他 VPN 运行")
     }
@@ -580,16 +584,9 @@ class MihomoVpnService : VpnService() {
     }
 
     private fun publishTraffic(upload: Long, download: Long) {
-        if (lastUploadTotal >= 0) {
-            ConnectionStateBus.updateTraffic(
-                TrafficSnapshot(
-                    uplink = (upload - lastUploadTotal).coerceAtLeast(0),
-                    downlink = (download - lastDownloadTotal).coerceAtLeast(0),
-                ),
-            )
-        }
-        lastUploadTotal = upload
-        lastDownloadTotal = download
+        trafficRateMeter.sample(upload, download, System.nanoTime())?.let(
+            ConnectionStateBus::updateTraffic,
+        )
     }
 
     private fun refreshProxyGroupsWithFeedback() {
@@ -967,6 +964,7 @@ class MihomoVpnService : VpnService() {
         ProxyGroupsBus.clear()
         ClashInfoBus.clear()
         ConnectionStateBus.updateTraffic(TrafficSnapshot())
+        trafficRateMeter.reset()
     }
 
     private fun MihomoNative.runCatchingIsRunning(): Boolean =
@@ -979,22 +977,24 @@ class MihomoVpnService : VpnService() {
         val connectivity = getSystemService(ConnectivityManager::class.java)
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = checkWifiRule()
+            override fun onLost(network: Network) = checkWifiRule()
             override fun onCapabilitiesChanged(
                 network: Network,
                 networkCapabilities: NetworkCapabilities,
             ) {
-                if (networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                val connectivity = getSystemService(ConnectivityManager::class.java)
+                if (network == connectivity.activeNetwork &&
+                    networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                ) {
                     checkWifiRule(WifiSsidReader.fromCapabilities(networkCapabilities)?.ssid)
                 }
             }
         }
         runCatching {
-            connectivity.registerNetworkCallback(
-                NetworkRequest.Builder()
-                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                    .build(),
-                callback,
-            )
+            // Follow the system default network only. A different saved Wi-Fi
+            // network in range must not stop a tunnel that is currently using
+            // cellular or another Wi-Fi network.
+            connectivity.registerDefaultNetworkCallback(callback)
             wifiNetworkCallback = callback
             checkWifiRule()
         }
@@ -1082,10 +1082,14 @@ internal fun shouldSkipTunnelStart(
     coreStarted: Boolean,
     sameConfig: Boolean,
     sameExternalMode: Boolean,
+    desiredRunning: Boolean = true,
+    stopping: Boolean = false,
 ): Boolean = action == ServiceController.ACTION_START &&
     coreStarted &&
     sameConfig &&
-    sameExternalMode
+    sameExternalMode &&
+    desiredRunning &&
+    !stopping
 
 internal fun proxyDelayPath(
     proxy: String,

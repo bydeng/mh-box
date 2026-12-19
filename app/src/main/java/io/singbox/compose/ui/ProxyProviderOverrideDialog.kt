@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -111,10 +112,8 @@ internal fun ProxyProviderOverrideDialog(
             singleLine = true,
             label = { Text("订阅名称") },
             isError = name.isNotEmpty() && !nameValid,
-            supportingText = if (name.isNotEmpty() && !nameValid) {
-                { Text("名称不能为空、不能换行，最多 64 个字符") }
-            } else {
-                null
+            supportingText = {
+                Text("名称不能为空、不能换行，最多 64 个字符")
             },
             shape = RoundedCornerShape(12.dp),
         )
@@ -132,10 +131,8 @@ internal fun ProxyProviderOverrideDialog(
             maxLines = 3,
             label = { Text("HTTPS 订阅链接") },
             isError = url.isNotBlank() && !urlValid,
-            supportingText = if (url.isNotBlank() && !urlValid) {
-                { Text("请输入不含用户名和密码的有效 HTTPS 链接") }
-            } else {
-                null
+            supportingText = {
+                Text("请输入不含用户名和密码的有效 HTTPS 链接")
             },
             shape = RoundedCornerShape(12.dp),
         )
@@ -165,7 +162,7 @@ internal fun ProxyProviderOverrideDialog(
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
@@ -198,6 +195,9 @@ internal fun ProxyProviderOverrideDialog(
                             }
                         },
                         enabled = !saving,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
                     ) {
                         Text("移除")
                     }

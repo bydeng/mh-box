@@ -26,6 +26,8 @@ import androidx.lifecycle.lifecycleScope
 import io.singbox.compose.core.ConnectionStateBus
 import io.singbox.compose.core.QuickToggleTileService
 import io.singbox.compose.core.ServiceController
+import io.singbox.compose.core.TunnelRequest
+import io.singbox.compose.core.TunnelRequestGate
 import io.singbox.compose.core.TunnelStartCoordinator
 import io.singbox.compose.data.AppProxyMode
 import io.singbox.compose.data.RuntimeMode
@@ -43,7 +45,9 @@ class MainActivity : ComponentActivity() {
     private val startCoordinator by lazy { TunnelStartCoordinator(this) }
     private var pendingStart: StartRequest? = null
     private var configBuildInFlight = false
-    private var restartQueued = false
+    private var pendingExternalStartToken: String? = null
+    private var queuedUiStart = false
+    private val queuedTunnelRequest = TunnelRequestGate()
 
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -192,6 +196,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onTheme = viewModel::updateTheme,
                 onRestartConnection = ::restartVpnNow,
+                onStopConnection = ::stopTunnel,
             )
             MorandiTheme(snapshot.settings.themeMode) {
                 SingBoxApp(
@@ -223,14 +228,26 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    private fun requestConfiguredTunnelStart() {
-        if (configBuildInFlight) return
+    private fun requestConfiguredTunnelStart(externalToken: String? = null) {
+        if (configBuildInFlight) {
+            if (externalToken != null) {
+                pendingExternalStartToken = externalToken
+            } else {
+                queuedUiStart = true
+            }
+            queuedTunnelRequest.enqueue(TunnelRequest.START)
+            return
+        }
+        if (externalToken != null && !startCoordinator.consumeExternalStartToken(externalToken)) {
+            return
+        }
         configBuildInFlight = true
         lifecycleScope.launch {
             try {
                 prepareStartOrReportError()?.let(::requestTunnelStart)
             } finally {
                 configBuildInFlight = false
+                drainQueuedTunnelRequest()
             }
         }
     }
@@ -262,13 +279,16 @@ class MainActivity : ComponentActivity() {
 
     private fun restartVpnNow() {
         if (configBuildInFlight) {
-            restartQueued = true
+            discardQueuedStart()
+            queuedTunnelRequest.enqueue(TunnelRequest.RESTART)
             return
         }
         val status = ConnectionStateBus.state.value.status
         if (status != io.singbox.compose.core.VpnStatus.CONNECTED &&
             status != io.singbox.compose.core.VpnStatus.CONNECTING
         ) {
+            discardQueuedStart()
+            queuedTunnelRequest.clear()
             viewModel.clearConnectionRestart()
             return
         }
@@ -291,12 +311,40 @@ class MainActivity : ComponentActivity() {
                 }
             } finally {
                 configBuildInFlight = false
-                if (restartQueued) {
-                    restartQueued = false
-                    restartVpnNow()
-                }
+                drainQueuedTunnelRequest()
             }
         }
+    }
+
+    private fun drainQueuedTunnelRequest() {
+        when (queuedTunnelRequest.take()) {
+            null -> Unit
+            TunnelRequest.RESTART -> {
+                discardQueuedStart()
+                restartVpnNow()
+            }
+            TunnelRequest.START -> {
+                val token = pendingExternalStartToken
+                pendingExternalStartToken = null
+                val uiStart = queuedUiStart
+                queuedUiStart = false
+                val authorized = token == null ||
+                    startCoordinator.consumeExternalStartToken(token)
+                if (authorized || uiStart) requestConfiguredTunnelStart()
+            }
+        }
+    }
+
+    private fun discardQueuedStart() {
+        pendingExternalStartToken?.let(startCoordinator::consumeExternalStartToken)
+        pendingExternalStartToken = null
+        queuedUiStart = false
+    }
+
+    private fun stopTunnel() {
+        queuedTunnelRequest.clear()
+        discardQueuedStart()
+        ServiceController.stop(this)
     }
 
     private fun ensureVpnForAppProxy() {
@@ -342,8 +390,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleExternalStart(intent: Intent?) {
-        if (!startCoordinator.consumeExternalStart(intent)) return
-        requestConfiguredTunnelStart()
+        val token = startCoordinator.takeExternalStartToken(intent) ?: return
+        requestConfiguredTunnelStart(token)
     }
 
     private suspend fun prepareStartOrReportError(): StartRequest? = try {

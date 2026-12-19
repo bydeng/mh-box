@@ -218,6 +218,47 @@ class AppRepository(private val context: Context) {
         writeTextDurably(mihomoProfileSidecar(target), summary.toJson().toString())
     }
 
+    /**
+     * Writes a profile version, its index entry and the cleanup of superseded
+     * versions as one storage-lock transaction.  The index is committed before
+     * old versions are pruned, and a slow older download can never replace a
+     * version that has already been committed.
+     */
+    fun upsertMihomoProfile(
+        summary: MihomoProfileSummary,
+        yaml: String,
+        select: Boolean,
+    ): MihomoProfileSummary = synchronized(STORAGE_LOCK) {
+        require(validProfileId(summary.id)) { "配置 ID 格式无效" }
+        val persisted = loadMihomoProfileSet().profiles
+        val previous = persisted.firstOrNull { it.id == summary.id }
+        val committed = if (
+            previous != null &&
+            (previous.updatedAt > summary.updatedAt ||
+                previous.updatedAt == summary.updatedAt && previous.sha256 != summary.sha256)
+        ) {
+            previous
+        } else {
+            saveMihomoProfile(summary, yaml)
+            summary
+        }
+        val profiles = if (previous == null) {
+            persisted + committed
+        } else {
+            persisted.map { if (it.id == committed.id) committed else it }
+        }
+        val persistedSelection = preferences.getString(KEY_SELECTED_MIHOMO_PROFILE, null)
+            ?.takeIf { id -> profiles.any { it.id == id } }
+        val selectedId = if (select) {
+            committed.id
+        } else {
+            persistedSelection ?: profiles.firstOrNull()?.id
+        }
+        commitMihomoProfiles(profiles, selectedId)
+        pruneMihomoProfileFiles(profiles)
+        committed
+    }
+
     fun loadMihomoProfile(id: String): String? {
         val summary = loadMihomoProfileSet().profiles.firstOrNull { it.id == id }
             ?: return null
@@ -248,8 +289,26 @@ class AppRepository(private val context: Context) {
                 }
                 .forEach(File::delete)
         }
-        commitMihomoProfiles(profiles, selectedId)
+        // This is an explicit command to delete only `id`. Any other profile
+        // metadata must still be merged with the latest committed set so that
+        // a slow update or import cannot be rolled back by the delete's
+        // snapshot. A selection of a different profile is likewise preserved.
+        val persisted = loadMihomoProfileSet().profiles.filterNot { it.id == id }
+        val remaining = mergeMihomoProfileSnapshots(
+            persisted = persisted,
+            incoming = profiles.filterNot { it.id == id },
+        )
+        val persistedSelection = preferences.getString(KEY_SELECTED_MIHOMO_PROFILE, null)
+            ?.takeIf { selected -> selected != id && remaining.any { it.id == selected } }
+        val requestedSelection = selectedId?.takeIf { selected ->
+            selected != id && remaining.any { it.id == selected }
+        }
+        commitMihomoProfiles(
+            remaining,
+            persistedSelection ?: requestedSelection ?: remaining.firstOrNull()?.id,
+        )
         deleteMihomoProfileFiles(id)
+        pruneMihomoProfileFiles(remaining)
     }
 
     fun deleteMihomoProfileFile(id: String) {
@@ -260,8 +319,38 @@ class AppRepository(private val context: Context) {
         profiles: List<MihomoProfileSummary>,
         selectedId: String?,
     ) = synchronized(STORAGE_LOCK) {
-        commitMihomoProfiles(profiles, selectedId)
-        pruneMihomoProfileFiles(profiles)
+        // Persistence commands are queued from UI snapshots.  A snapshot may
+        // have been captured while an import/update or another selection was
+        // being committed, so never let an older snapshot remove a newer
+        // profile or roll its metadata back.  Only an explicit delete command
+        // may remove a profile.
+        val persisted = loadMihomoProfileSet().profiles
+        val merged = mergeMihomoProfileSnapshots(
+            persisted = persisted,
+            incoming = profiles,
+        )
+        val incomingIds = profiles.mapTo(mutableSetOf()) { it.id }
+        val requestedSelection = selectedId?.takeIf { id -> merged.any { it.id == id } }
+        val persistedSelection = preferences.getString(KEY_SELECTED_MIHOMO_PROFILE, null)
+            ?.takeIf { id -> merged.any { it.id == id } }
+        // An upsert (import) commits the new profile and its selection before
+        // the UI coroutine posts its snapshot command. If that new selection
+        // is absent from the queued snapshot, it is newer than the snapshot;
+        // do not let the older selection roll it back.
+        val selection = if (
+            persistedSelection != null &&
+            persistedSelection !in incomingIds &&
+            requestedSelection != persistedSelection
+        ) {
+            persistedSelection
+        } else {
+            requestedSelection ?: persistedSelection
+        }
+        commitMihomoProfiles(
+            merged,
+            selection ?: merged.firstOrNull()?.id,
+        )
+        pruneMihomoProfileFiles(merged)
     }
 
     private fun commitMihomoProfiles(
@@ -514,12 +603,19 @@ class AppRepository(private val context: Context) {
                     issues += "发现损坏的配置恢复元数据 ${sidecar.name}"
                     return@forEach
                 }
-                if (summary.id in byId) return@forEach
                 if (versionedMihomoProfileFile(summary)?.isFile == true) {
-                    byId[summary.id] = summary
-                    recovered++
+                    val indexed = byId[summary.id]
+                    // A newer sidecar is written before the index commit.  If
+                    // the process dies in that window, recover the new version
+                    // rather than silently keeping the older indexed one.
+                    if (indexed == null || summary.updatedAt > indexed.updatedAt) {
+                        byId[summary.id] = summary
+                        recovered++
+                    }
                 } else {
-                    issues += "配置 ${summary.id.take(12)} 的恢复元数据缺少正文"
+                    if (summary.id !in byId) {
+                        issues += "配置 ${summary.id.take(12)} 的恢复元数据缺少正文"
+                    }
                 }
             }
         if (recovered > 0) {
@@ -720,4 +816,34 @@ internal fun migrateDefaultTunStack(
     TunImplementation.MIPS
 } else {
     stored
+}
+
+/**
+ * Merges a UI persistence snapshot into the already committed profile list.
+ * Profiles are never removed here (deletes use their own command), and an
+ * incoming older version of an existing id cannot replace a newer one.
+ */
+internal fun mergeMihomoProfileSnapshots(
+    persisted: List<MihomoProfileSummary>,
+    incoming: List<MihomoProfileSummary>,
+): List<MihomoProfileSummary> {
+    val currentById = persisted.associateBy { it.id }
+    val incomingIds = incoming.mapTo(mutableSetOf()) { it.id }
+    val merged = LinkedHashMap<String, MihomoProfileSummary>(incoming.size + persisted.size)
+    incoming.forEach { candidate ->
+        val current = currentById[candidate.id]
+        merged[candidate.id] = if (
+            current != null &&
+            (current.updatedAt > candidate.updatedAt ||
+                current.updatedAt == candidate.updatedAt && current.sha256 != candidate.sha256)
+        ) {
+            current
+        } else {
+            candidate
+        }
+    }
+    persisted.forEach { current ->
+        if (current.id !in incomingIds) merged[current.id] = current
+    }
+    return merged.values.toList()
 }

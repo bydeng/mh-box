@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -32,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -83,6 +84,7 @@ fun RoutingScreen(
     val connection by ConnectionStateBus.state.collectAsStateWithLifecycle()
     var expandedGroupName by rememberSaveable { mutableStateOf<String?>(null) }
     val groups = groupsState.groups
+    val subscriptionName = snapshot.selectedMihomoProfile?.name.orEmpty()
     LaunchedEffect(groups.map { it.name }) {
         if (expandedGroupName == null || groups.none { it.name == expandedGroupName }) {
             expandedGroupName = groups.firstOrNull()?.name
@@ -121,7 +123,7 @@ fun RoutingScreen(
                     subtitle = if (groups.isEmpty()) {
                         "策略组与节点"
                     } else {
-                        "${groups.size} 个策略组 · ${snapshot.selectedMihomoProfile?.name.orEmpty()}"
+                        "${groups.size} 个策略组"
                     },
                     actions = {
                         HeaderCapsuleButton(
@@ -136,6 +138,21 @@ fun RoutingScreen(
                         )
                     },
                 )
+                if (groups.isNotEmpty() && subscriptionName.isNotBlank()) {
+                    Text(
+                        text = "订阅 · $subscriptionName",
+                        modifier = Modifier.padding(start = 49.dp, top = 2.dp),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = AppTextSizes.HeaderSubtitle,
+                            lineHeight = AppTextSizes.ItemMetaLine,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.25.sp,
+                        ),
+                        color = AppSemanticColors.muted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (groupsState.loading) {
                     Spacer(Modifier.height(10.dp))
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -167,10 +184,10 @@ fun RoutingScreen(
                 }
             }
         } else {
-            items(
+            itemsIndexed(
                 items = entries,
-                key = ProxyListEntry::key,
-            ) { entry ->
+                key = { _, entry -> entry.key },
+            ) { index, entry ->
                 when (entry) {
                     is ProxyListEntry.GroupHeader -> ProxyGroupHeader(
                         group = entry.group,
@@ -184,7 +201,7 @@ fun RoutingScreen(
                         },
                         modifier = Modifier
                             .padding(horizontal = AppDimens.ScreenHorizontal)
-                            .padding(top = 4.dp),
+                            .padding(top = if (index == 0) 4.dp else 16.dp),
                     )
 
                     is ProxyListEntry.OptionRow -> ProxyOptionRow(
@@ -240,7 +257,7 @@ private fun ProxyGroupHeader(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(15.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.84f),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             1.dp,
@@ -434,12 +451,14 @@ private fun ProxyOptionCard(
     Surface(
         onClick = onClick,
         enabled = selectable && !option.selected,
-        modifier = modifier.heightIn(min = 48.dp),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .alpha(if (selectable) 1f else 0.58f),
         shape = RoundedCornerShape(12.dp),
         color = if (option.selected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.84f)
         } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.58f)
         },
         border = BorderStroke(
             if (option.selected) 1.4.dp else 1.dp,

@@ -51,10 +51,15 @@ import io.singbox.compose.core.ConnectionsBus
 import io.singbox.compose.core.VpnConnectionState
 import io.singbox.compose.core.VpnStatus
 import io.singbox.compose.data.CustomRouteRule
+import io.singbox.compose.ui.design.AppSpacing
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+// Keeps the traffic column from outgrowing the host/rule column on wide glyphs,
+// large flow values, or a larger system font. Includes the 8dp start gap.
+private val ConnectionTrafficColumnMaxWidth = 116.dp
 
 private enum class ConnectionGroupTab {
     CONNECTED,
@@ -106,7 +111,7 @@ fun ConnectionsScreen(
                     .fillMaxWidth()
                     .padding(horizontal = AppDimens.ScreenHorizontal),
             ) {
-                Spacer(Modifier.height(9.dp))
+                Spacer(Modifier.height(AppSpacing.Sm))
                 ScreenHeader(
                     title = "连接",
                     iconRes = R.drawable.ic_page_link,
@@ -131,12 +136,14 @@ fun ConnectionsScreen(
                         }
                     },
                     modifier = Modifier.padding(top = 4.dp),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = AppTextSizes.ItemMeta,
+                    ),
                     color = AppSemanticColors.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(AppSpacing.Sm))
                 ConnectionCapsuleBar(
                     activeCount = active.size,
                     closedCount = closed.size,
@@ -145,7 +152,7 @@ fun ConnectionsScreen(
                     uploadBytes = snapshot.activeUploadBytes,
                     downloadBytes = snapshot.activeDownloadBytes,
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(AppSpacing.Sm))
             }
         }
         when (selectedGroup) {
@@ -277,11 +284,11 @@ private fun ConnectionCapsuleBar(
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.Sm),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.Sm),
         ) {
             ConnectionGroupChip(
                 iconRes = R.drawable.ic_nav_connections,
@@ -298,7 +305,7 @@ private fun ConnectionCapsuleBar(
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.Sm),
         ) {
             TrafficCapsule(
                 iconRes = R.drawable.ic_arrow_up,
@@ -375,8 +382,8 @@ private fun ConnectionToolbar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 22.dp)
-            .padding(top = 1.dp, bottom = 4.dp),
+            .padding(horizontal = AppDimens.ScreenHorizontal)
+            .padding(bottom = AppSpacing.Xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -389,17 +396,16 @@ private fun ConnectionToolbar(
             color = semantic.muted,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ConnectionActionChip(
-                iconRes = if (hideDirect) R.drawable.ic_eye else R.drawable.ic_eye_off,
-                text = if (hideDirect) "显示直连" else "隐藏直连",
-                tint = semantic.blue,
-                background = semantic.blueSoft,
-                border = semantic.blue.copy(alpha = 0.24f),
-                onClick = onToggleDirect,
-            )
-        }
+        ConnectionActionChip(
+            iconRes = if (hideDirect) R.drawable.ic_eye else R.drawable.ic_eye_off,
+            text = if (hideDirect) "显示直连" else "隐藏直连",
+            tint = semantic.blue,
+            background = semantic.blueSoft,
+            border = semantic.blue.copy(alpha = 0.24f),
+            onClick = onToggleDirect,
+        )
     }
 }
 
@@ -432,18 +438,19 @@ private fun ConnectionActionChip(
                 painterResource(iconRes),
                 contentDescription = null,
                 tint = tint.copy(alpha = alpha),
-                modifier = Modifier.size(11.dp),
+                modifier = Modifier.size(12.dp),
             )
             Text(
                 text,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 9.8.sp,
-                    lineHeight = 12.sp,
+                    fontSize = AppTextSizes.ItemMeta,
+                    lineHeight = AppTextSizes.ItemMetaLine,
                     letterSpacing = 0.sp,
                 ),
                 color = tint.copy(alpha = alpha),
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -728,6 +735,7 @@ private enum class RuleTone {
     GRAY,
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConnectionRow(
     connection: ConnectionInfo,
@@ -745,14 +753,16 @@ private fun ConnectionRow(
         verticalAlignment = Alignment.Top,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Row(
+            // Host keeps its natural width when it fits. A rule pill that no
+            // longer fits beside it wraps below instead of shrinking the host;
+            // a very long host is ellipsized on its own full-width line.
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(
                     connection.host,
-                    modifier = Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontSize = 12.5.sp,
                         lineHeight = 16.sp,
@@ -793,7 +803,9 @@ private fun ConnectionRow(
             }
         }
         Column(
-            modifier = Modifier.padding(start = 8.dp),
+            modifier = Modifier
+                .widthIn(max = ConnectionTrafficColumnMaxWidth)
+                .padding(start = 8.dp),
             horizontalAlignment = Alignment.End,
         ) {
             if (networkLabel != null) {
@@ -802,12 +814,14 @@ private fun ConnectionRow(
                     connected = connection.connected,
                 )
             }
-            Row(
+            // Upload/download stay inline when they fit the bounded traffic
+            // column and stack right-aligned when a value grows too wide.
+            FlowRow(
                 modifier = Modifier.padding(
                     top = if (networkLabel != null) 3.dp else 0.dp,
                 ),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 InlineTraffic(
                     iconRes = R.drawable.ic_arrow_up,
@@ -842,7 +856,7 @@ private fun ConnectionNodePill(
         tonalElevation = 0.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -853,12 +867,10 @@ private fun ConnectionNodePill(
             )
             Text(
                 nodeName.withoutNodeFlagEmoji().ifBlank { "未知节点" },
-                modifier = Modifier
-                    .padding(start = 3.dp)
-                    .widthIn(max = 108.dp),
+                modifier = Modifier.padding(start = 3.dp),
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 9.sp,
-                    lineHeight = 12.sp,
+                    fontSize = AppTextSizes.ItemMeta,
+                    lineHeight = AppTextSizes.ItemMetaLine,
                     letterSpacing = 0.sp,
                 ),
                 color = if (connected) {
@@ -908,10 +920,10 @@ private fun ConnectionRulePill(
     ) {
         Text(
             name,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 8.6.sp,
-                lineHeight = 11.sp,
+                fontSize = AppTextSizes.ItemMeta,
+                lineHeight = AppTextSizes.ItemMetaLine,
                 letterSpacing = 0.sp,
             ),
             color = foreground,
@@ -945,15 +957,16 @@ private fun ConnectionProtocolPill(
     ) {
         Text(
             label,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 8.5.sp,
-                lineHeight = 11.sp,
+                fontSize = AppTextSizes.ItemMeta,
+                lineHeight = AppTextSizes.ItemMetaLine,
                 letterSpacing = 0.25.sp,
             ),
             color = foreground,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -995,12 +1008,13 @@ private fun InlineTraffic(
         Text(
             value,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 9.sp,
-                lineHeight = 11.sp,
+                fontSize = AppTextSizes.ItemMeta,
+                lineHeight = AppTextSizes.ItemMetaLine,
             ),
             color = tint,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

@@ -112,6 +112,108 @@ class ThemeContrastTest {
         assertTrue(contrast(Color.White, LightSemanticColors.muted) >= 3.0)
     }
 
+    @Test
+    fun surfaceContainerRolesKeepThemeTextReadableInBothThemes() {
+        val themes = listOf(
+            "light" to LightColors,
+            "dark" to DarkColors,
+        )
+        themes.forEach { (themeName, scheme) ->
+            val containers = listOf(
+                "surfaceContainerLowest" to scheme.surfaceContainerLowest,
+                "surfaceContainerLow" to scheme.surfaceContainerLow,
+                "surfaceContainer" to scheme.surfaceContainer,
+                "surfaceContainerHigh" to scheme.surfaceContainerHigh,
+                "surfaceContainerHighest" to scheme.surfaceContainerHighest,
+            )
+            val textRoles = listOf(
+                "onSurface" to scheme.onSurface,
+                "onSurfaceVariant" to scheme.onSurfaceVariant,
+                "primary" to scheme.primary,
+                "secondary" to scheme.secondary,
+                "tertiary" to scheme.tertiary,
+                "error" to scheme.error,
+            )
+            containers.forEach { (containerName, container) ->
+                textRoles.forEach { (roleName, roleColor) ->
+                    assertContrast(
+                        "$themeName $roleName",
+                        roleColor,
+                        containerName,
+                        container,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun semanticTextStaysReadableOnSurfaceContainerHigh() {
+        val cases = listOf(
+            Triple("light", LightSemanticColors, LightColors.surfaceContainerHigh),
+            Triple("dark", DarkSemanticColors, DarkColors.surfaceContainerHigh),
+        )
+        cases.forEach { (themeName, colors, container) ->
+            val foregrounds = listOf(
+                "sage" to colors.sage,
+                "rose" to colors.rose,
+                "blue" to colors.blue,
+                "sand" to colors.sand,
+                "warmGray" to colors.warmGray,
+                "muted" to colors.muted,
+                "subtle" to colors.subtle,
+            )
+            foregrounds.forEach { (name, foreground) ->
+                assertContrast(
+                    "$themeName $name on surfaceContainerHigh",
+                    foreground,
+                    "surfaceContainerHigh",
+                    container,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun errorAndErrorContainerPairsMeetReadableContrastInBothThemes() {
+        val themes = listOf(
+            "light" to LightColors,
+            "dark" to DarkColors,
+        )
+        themes.forEach { (themeName, scheme) ->
+            assertContrast(
+                "$themeName onError",
+                scheme.onError,
+                "error",
+                scheme.error,
+            )
+            assertContrast(
+                "$themeName onErrorContainer",
+                scheme.onErrorContainer,
+                "errorContainer",
+                scheme.errorContainer,
+            )
+            assertContrast(
+                "$themeName error",
+                scheme.error,
+                "errorContainer",
+                scheme.errorContainer,
+            )
+            assertContrast(
+                "$themeName error",
+                scheme.error,
+                "surface",
+                scheme.surface,
+            )
+            assertContrast(
+                "$themeName error",
+                scheme.error,
+                "surfaceContainerHigh",
+                scheme.surfaceContainerHigh,
+            )
+        }
+    }
+
     private fun assertContrast(
         foregroundName: String,
         foreground: Color,

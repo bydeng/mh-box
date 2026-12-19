@@ -23,8 +23,10 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -59,7 +61,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
@@ -139,7 +140,7 @@ fun HomeScreen(
                 )
             },
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(AppDimens.SectionSpacing))
 
         ConnectionHero(
             connection = connection,
@@ -148,18 +149,18 @@ fun HomeScreen(
             uptimeNow = uptimeNow,
         )
 
-        Spacer(Modifier.height(11.dp))
+        Spacer(Modifier.height(AppDimens.SectionSpacing))
         TrafficStats(connectionStatus = connection.status)
-        Spacer(Modifier.height(13.dp))
+        Spacer(Modifier.height(AppDimens.SectionSpacing))
         HomeConfigurationCard(
             snapshot = snapshot,
             onClick = onOpenConfig,
         )
-        Spacer(Modifier.height(13.dp))
+        Spacer(Modifier.height(AppDimens.SectionSpacing))
         HomeUnlockTestEntryCard(onClick = onOpenUnlockTest)
-        Spacer(Modifier.height(13.dp))
+        Spacer(Modifier.height(AppDimens.SectionSpacing))
         HomeIpInfoCard()
-        Spacer(Modifier.height(13.dp))
+        Spacer(Modifier.height(AppDimens.SectionSpacing))
         HomeClashInfoCard(
             snapshot = snapshot,
             connection = connection,
@@ -452,8 +453,6 @@ private fun ConnectionHero(
                 ),
                 color = if (connection.status == VpnStatus.ERROR) semantic.rose else semantic.muted,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -624,7 +623,9 @@ private fun TrafficStats(connectionStatus: VpnStatus) {
         label = "trafficValuePulse",
     )
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TrafficValueCard(
@@ -637,7 +638,9 @@ private fun TrafficStats(connectionStatus: VpnStatus) {
             connected = connected,
             flow = flow,
             valuePulse = valuePulse,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
         )
         TrafficValueCard(
             iconRes = R.drawable.ic_arrow_down,
@@ -649,7 +652,9 @@ private fun TrafficStats(connectionStatus: VpnStatus) {
             connected = connected,
             flow = flow,
             valuePulse = valuePulse,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
         )
     }
 }
@@ -678,75 +683,69 @@ private fun TrafficValueCard(
         tonalElevation = 0.dp,
         shadowElevation = 1.dp,
     ) {
-        Row(
+        Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(29.dp)
-                    .clip(RoundedCornerShape(AppDimens.BadgeCorner))
-                    .background(background),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painterResource(iconRes),
-                    contentDescription = null,
-                    tint = tint,
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
                     modifier = Modifier
-                        .size(15.dp)
-                        .graphicsLayer {
-                            val phase = flow.value
-                            translationY = when {
-                                connecting -> (-1f + phase * 2f).dp.toPx()
-                                connected -> (phase * 1.5f).dp.toPx()
-                                else -> 0f
-                            }
-                            alpha = when {
-                                connecting -> 0.55f + phase * 0.45f
-                                connected -> 0.72f + phase * 0.28f
-                                else -> 1f
-                            }
-                        },
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 8.dp),
-            ) {
+                        .size(29.dp)
+                        .clip(RoundedCornerShape(AppDimens.BadgeCorner))
+                        .background(background),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painterResource(iconRes),
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier
+                            .size(15.dp)
+                            .graphicsLayer {
+                                val phase = flow.value
+                                translationY = when {
+                                    connecting -> (-1f + phase * 2f).dp.toPx()
+                                    connected -> (phase * 1.5f).dp.toPx()
+                                    else -> 0f
+                                }
+                                alpha = when {
+                                    connecting -> 0.55f + phase * 0.45f
+                                    connected -> 0.72f + phase * 0.28f
+                                    else -> 1f
+                                }
+                            },
+                    )
+                }
                 Text(
                     label,
+                    modifier = Modifier.padding(start = 8.dp),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.sp,
-                        lineHeight = 11.sp,
+                        fontSize = AppTextSizes.ItemMeta,
+                        lineHeight = AppTextSizes.ItemMetaLine,
                         letterSpacing = 0.sp,
                     ),
                     color = AppSemanticColors.subtle,
                     maxLines = 1,
                 )
-                Text(
-                    value,
-                    modifier = Modifier
-                        .padding(top = 1.dp)
-                        .graphicsLayer {
-                            alpha = if (connected) {
-                                0.88f + valuePulse.value * 0.12f
-                            } else {
-                                1f
-                            }
-                        },
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontSize = 13.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
+            Text(
+                value,
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .graphicsLayer {
+                        alpha = if (connected) {
+                            0.88f + valuePulse.value * 0.12f
+                        } else {
+                            1f
+                        }
+                    },
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 }

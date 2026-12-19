@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -40,7 +42,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.singbox.compose.R
@@ -142,15 +143,11 @@ fun UnlockTestScreen(
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             "检测当前出口支持情况",
                             style = MaterialTheme.typography.labelSmall,
                             color = semantic.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     HeaderCapsuleButton(
@@ -215,8 +212,7 @@ fun UnlockTestScreen(
                     .padding(horizontal = 28.dp)
                     .padding(top = 4.dp, bottom = 8.dp),
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp,
+                    lineHeight = 15.sp,
                 ),
                 color = semantic.muted,
                 textAlign = TextAlign.Center,
@@ -225,6 +221,7 @@ fun UnlockTestScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UnlockServiceCard(
     service: UnlockService,
@@ -278,8 +275,6 @@ private fun UnlockServiceCard(
                         ),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     IconButton(
                         onClick = onTest,
@@ -305,16 +300,15 @@ private fun UnlockServiceCard(
                         }
                     }
                 }
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     UnlockStatusChip(
                         text = unlockStatusText(result, testing),
                         tone = tone,
                         state = if (testing) UnlockState.TESTING else result.state,
-                        modifier = Modifier.weight(1f, fill = false),
                     )
                     val regionLabel = unlockRegionLabel(result.region)
                     if (regionLabel.isNotBlank() && !testing) {
@@ -326,13 +320,9 @@ private fun UnlockServiceCard(
                             Text(
                                 regionLabel,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.5.sp,
-                                    lineHeight = 12.sp,
-                                ),
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
                             )
                         }
                     }
@@ -345,12 +335,11 @@ private fun UnlockServiceCard(
                         .fillMaxWidth()
                         .padding(top = 3.dp, bottom = 1.dp),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.sp,
-                        lineHeight = 12.sp,
+                        fontSize = AppTextSizes.ItemMeta,
+                        lineHeight = AppTextSizes.ItemMetaLine,
                     ),
                     color = semantic.muted,
                     textAlign = TextAlign.End,
-                    maxLines = 1,
                 )
             }
         }
@@ -389,14 +378,9 @@ private fun UnlockStatusChip(
             )
             Text(
                 text,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 9.5.sp,
-                    lineHeight = 12.sp,
-                ),
+                style = MaterialTheme.typography.labelSmall,
                 color = tone,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }

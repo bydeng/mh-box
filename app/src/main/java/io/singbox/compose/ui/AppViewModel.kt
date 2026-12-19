@@ -80,14 +80,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             sha256 = MihomoProfileImporter.sha256(yaml),
             addedAt = now,
         )
-        withContext(Dispatchers.IO) {
-            repository.saveMihomoProfile(summary, yaml)
+        val committed = withContext(Dispatchers.IO) {
+            repository.upsertMihomoProfile(summary, yaml, select = true)
         }
         mutate(
             transform = { current ->
                 current.copy(
-                    mihomoProfiles = current.mihomoProfiles + summary,
-                    selectedMihomoProfileId = summary.id,
+                    mihomoProfiles = if (current.mihomoProfiles.any { it.id == committed.id }) {
+                        current.mihomoProfiles.map { if (it.id == committed.id) committed else it }
+                    } else {
+                        current.mihomoProfiles + committed
+                    },
+                    selectedMihomoProfileId = committed.id,
                     selectedProfileId = null,
                 )
             },
@@ -100,7 +104,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 )
             },
         )
-        return summary
+        return committed
     }
 
     suspend fun updateMihomoProfile(id: String): MihomoProfileSummary {
@@ -113,16 +117,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
         val updated = existing.copy(
             sha256 = MihomoProfileImporter.sha256(yaml),
-            updatedAt = System.currentTimeMillis(),
+            updatedAt = maxOf(System.currentTimeMillis(), existing.updatedAt + 1),
         )
-        withContext(Dispatchers.IO) {
-            repository.saveMihomoProfile(updated, yaml)
+        val committed = withContext(Dispatchers.IO) {
+            repository.upsertMihomoProfile(updated, yaml, select = false)
         }
         mutate(
             transform = { current ->
                 current.copy(
                     mihomoProfiles = current.mihomoProfiles.map {
-                        if (it.id == id) updated else it
+                        if (it.id == id) committed else it
                     },
                 )
             },
@@ -135,7 +139,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 )
             },
         )
-        return updated
+        return committed
     }
 
     suspend fun loadMihomoProfileYaml(id: String): String = withContext(Dispatchers.IO) {
@@ -161,16 +165,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
         val updated = existing.copy(
             sha256 = MihomoProfileImporter.sha256(yaml),
-            updatedAt = System.currentTimeMillis(),
+            updatedAt = maxOf(System.currentTimeMillis(), existing.updatedAt + 1),
         )
-        withContext(Dispatchers.IO) {
-            repository.saveMihomoProfile(updated, yaml)
+        val committed = withContext(Dispatchers.IO) {
+            repository.upsertMihomoProfile(updated, yaml, select = false)
         }
         mutate(
             transform = { current ->
                 current.copy(
                     mihomoProfiles = current.mihomoProfiles.map {
-                        if (it.id == id) updated else it
+                        if (it.id == id) committed else it
                     },
                 )
             },
@@ -183,7 +187,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 )
             },
         )
-        return updated
+        return committed
     }
 
     fun selectMihomoProfile(id: String) {

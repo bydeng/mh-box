@@ -14,10 +14,13 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,7 +50,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -264,7 +266,7 @@ fun SettingsScreen(
                 )
             }
         }
-        Spacer(Modifier.height(13.dp))
+        Spacer(Modifier.height(AppDimens.SectionSpacing))
         SectionLabel("连接", modifier = Modifier.padding(horizontal = 4.dp))
         Spacer(Modifier.height(6.dp))
         GroupedCard {
@@ -324,7 +326,7 @@ fun SettingsScreen(
                 },
             )
         }
-        Spacer(Modifier.height(13.dp))
+        Spacer(Modifier.height(AppDimens.SectionSpacing))
         SectionLabel("网络与隐私", modifier = Modifier.padding(horizontal = 4.dp))
         Spacer(Modifier.height(6.dp))
         GroupedCard {
@@ -374,7 +376,7 @@ fun SettingsScreen(
                 onClick = { showClearCache = true },
             )
         }
-        Spacer(Modifier.height(13.dp))
+        Spacer(Modifier.height(AppDimens.SectionSpacing))
         SectionLabel("外观", modifier = Modifier.padding(horizontal = 4.dp))
         Spacer(Modifier.height(6.dp))
         ThemeSelector(snapshot.settings.themeMode, onTheme)
@@ -541,12 +543,13 @@ private fun ThemeSelector(selected: ThemeMode, onSelected: (ThemeMode) -> Unit) 
         Triple(ThemeMode.LIGHT, "浅色", R.drawable.ic_theme_light),
         Triple(ThemeMode.DARK, "深色", R.drawable.ic_theme_dark),
     )
+    val segmentShape = RoundedCornerShape(AppDimens.CardCorner)
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(AppDimens.LargeCardCorner),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
         border = androidx.compose.foundation.BorderStroke(
-            1.dp,
+            AppDimens.BorderWidth,
             AppSemanticColors.line.copy(alpha = 0.85f),
         ),
         tonalElevation = 0.dp,
@@ -558,11 +561,16 @@ private fun ThemeSelector(selected: ThemeMode, onSelected: (ThemeMode) -> Unit) 
             themes.forEach { (mode, label, iconRes) ->
                 val active = selected == mode
                 val dark = LocalIsDarkTheme.current
+                val activeTextColor = if (dark) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    AppSemanticColors.sage
+                }
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .heightIn(min = 42.dp)
+                        .clip(segmentShape)
                         .background(
                             if (active) {
                                 if (dark) {
@@ -574,7 +582,19 @@ private fun ThemeSelector(selected: ThemeMode, onSelected: (ThemeMode) -> Unit) 
                                 Color.Transparent
                             },
                         )
-                        .clickable { onSelected(mode) },
+                        .then(
+                            if (active) {
+                                Modifier.border(
+                                    AppDimens.BorderWidth,
+                                    MaterialTheme.colorScheme.primary,
+                                    segmentShape,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .clickable { onSelected(mode) }
+                        .padding(horizontal = 3.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -590,14 +610,16 @@ private fun ThemeSelector(selected: ThemeMode, onSelected: (ThemeMode) -> Unit) 
                     )
                     Text(
                         label,
-                        modifier = Modifier.padding(start = 5.dp),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = if (active) {
-                            if (dark) MaterialTheme.colorScheme.onPrimaryContainer else AppSemanticColors.sage
-                        } else {
-                            AppSemanticColors.muted
-                        },
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        modifier = Modifier.padding(start = 4.dp),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                        ),
+                        color = if (active) activeTextColor else AppSemanticColors.muted,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -605,6 +627,7 @@ private fun ThemeSelector(selected: ThemeMode, onSelected: (ThemeMode) -> Unit) 
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppProxyDialog(
     initialMode: AppProxyMode,
@@ -667,7 +690,11 @@ private fun AppProxyDialog(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             item(key = "controls") {
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     listOf(
                         AppProxyMode.ALL to "全部",
                         AppProxyMode.INCLUDE to "白名单",
@@ -686,11 +713,17 @@ private fun AppProxyDialog(
                 }
                 if (permissionDenied) {
                     Surface(
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
                         color = MaterialTheme.colorScheme.errorContainer,
                         shape = RoundedCornerShape(12.dp),
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                        ) {
                             Text(
                                 "未获得应用列表权限，暂时无法读取已安装应用。",
                                 style = MaterialTheme.typography.bodySmall,
@@ -758,8 +791,10 @@ private fun AppProxyDialog(
                         ) {
                             Text(
                                 "没有读取到应用列表。请在系统应用设置中允许 MHX-BOX 读取应用列表后重试。",
+                                modifier = Modifier.fillMaxWidth(),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = AppSemanticColors.muted,
+                                textAlign = TextAlign.Center,
                             )
                             HeaderCapsuleButton(
                                 text = "打开系统设置",
@@ -798,6 +833,7 @@ private fun AppProxyDialog(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppProxyAppRow(
     app: InstalledApp,
@@ -863,10 +899,12 @@ private fun AppProxyAppRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (checked || app.categoryLabels.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.padding(top = 4.dp),
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         if (checked) {
                             AppProxyTag("已选", semantic.sage)
@@ -906,13 +944,14 @@ private fun AppProxyTag(
             text,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 8.5.sp,
-                lineHeight = 10.sp,
+                fontSize = AppTextSizes.ItemMeta,
+                lineHeight = AppTextSizes.ItemMetaLine,
                 letterSpacing = 0.sp,
             ),
             color = tint,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -1025,18 +1064,10 @@ private fun KernelDialog(
             }
         }
         if (error != null) {
-            Surface(
+            SettingsErrorBanner(
+                message = error.orEmpty(),
                 modifier = Modifier.padding(top = 12.dp),
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Text(
-                    error.orEmpty(),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
-            }
+            )
         }
     }
 }
@@ -1406,18 +1437,10 @@ private fun UpdateDialog(
             }
         }
         if (error != null) {
-            Surface(
-                modifier = Modifier.padding(top = 10.dp),
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Text(
-                    error.orEmpty(),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
-            }
+            SettingsErrorBanner(
+                message = error.orEmpty(),
+                modifier = Modifier.padding(top = 12.dp),
+            )
         }
         UpdateAcceleratorsCard(
             results = displayedEndpoints,
@@ -1488,7 +1511,7 @@ private fun UpdateAcceleratorsCard(
             .fillMaxWidth()
             .padding(top = 14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(AppDimens.LargeCardCorner),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(
@@ -1662,7 +1685,7 @@ private fun UpdateAutoEndpointRow(
                     if (probing) "正在检测线路延迟…" else "按延迟优先，失败时自动换线",
                     style = MaterialTheme.typography.labelSmall,
                     color = AppSemanticColors.subtle,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1761,7 +1784,7 @@ private fun UpdateEndpointRow(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (subtitle != null) {
@@ -1769,7 +1792,7 @@ private fun UpdateEndpointRow(
                         subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = AppSemanticColors.subtle,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -1892,17 +1915,9 @@ private fun WifiFilterDialog(
         onConfirm = ::save,
     ) {
         if (permissionDenied) {
-            Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Text(
-                    "未获得 Wi-Fi 读取权限，规则暂时无法生效。请重新保存，并允许“附近的设备”；Android 12 及以下需允许位置信息。",
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
-            }
+            SettingsErrorBanner(
+                message = "未获得 Wi-Fi 读取权限，规则暂时无法生效。请重新保存，并允许“附近的设备”；Android 12 及以下需允许位置信息。",
+            )
             Spacer(Modifier.height(9.dp))
         }
         Surface(
@@ -2125,15 +2140,44 @@ private fun openLocationSettings(context: Context) {
 }
 
 @Composable
+private fun SettingsErrorBanner(message: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.errorContainer,
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Text(
+            message,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+        )
+    }
+}
+
+@Composable
 private fun InfoLine(label: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 5.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = AppSemanticColors.muted)
-        Text(value, style = MaterialTheme.typography.labelLarge)
+        Text(
+            label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            color = AppSemanticColors.muted,
+        )
+        Text(
+            value,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelLarge,
+            textAlign = TextAlign.End,
+        )
     }
 }
 
@@ -2267,10 +2311,13 @@ private fun DnsSettingsDialog(
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyLarge,
             )
-            Switch(checked = overrideDns, onCheckedChange = { overrideDns = it })
+            MorandiSwitch(checked = overrideDns, onCheckedChange = { overrideDns = it })
         }
         if (validationError != null) {
-            Text(validationError, color = MaterialTheme.colorScheme.error)
+            SettingsErrorBanner(
+                message = validationError,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
         }
         DnsOverrideForm(
             config = config,

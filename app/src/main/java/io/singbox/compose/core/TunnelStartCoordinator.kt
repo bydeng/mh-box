@@ -37,9 +37,48 @@ internal class TunnelStartCoordinator(context: Context) {
         )
 
     fun consumeExternalStart(intent: Intent?): Boolean {
+        val token = takeExternalStartToken(intent) ?: return false
+        return consumeExternalStartToken(token)
+    }
+
+    /** Removes the one-shot token from the intent without consuming it yet. */
+    fun takeExternalStartToken(intent: Intent?): String? {
         val token = intent?.getStringExtra(ServiceController.EXTRA_INTERNAL_START_TOKEN)
-            ?: return false
+            ?: return null
         intent.removeExtra(ServiceController.EXTRA_INTERNAL_START_TOKEN)
-        return repository.consumeInternalStartToken(token)
+        return token
+    }
+
+    /** Called only when the queued external start is actually about to run. */
+    fun consumeExternalStartToken(token: String): Boolean =
+        repository.consumeInternalStartToken(token)
+}
+
+internal enum class TunnelRequest {
+    START,
+    RESTART,
+}
+
+/**
+ * Requested starts recorded while a configuration build is in flight.  A
+ * restart supersedes an earlier start; several requests collapse to one action
+ * so a slow build never fires a stale chain of service commands.
+ */
+internal class TunnelRequestGate {
+    var queued: TunnelRequest? = null
+        private set
+
+    fun enqueue(request: TunnelRequest) {
+        queued = if (queued == TunnelRequest.RESTART || request == TunnelRequest.RESTART) {
+            TunnelRequest.RESTART
+        } else {
+            TunnelRequest.START
+        }
+    }
+
+    fun take(): TunnelRequest? = queued.also { queued = null }
+
+    fun clear() {
+        queued = null
     }
 }
