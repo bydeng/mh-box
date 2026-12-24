@@ -39,3 +39,11 @@ The bundled `app/src/main/assets/geodata/GeoSite.dat` snapshot is the
 SHA-256 `efc67820c087c8ab64add55bb659ae8dc539692f799304d817d5a2fc3298937b`.
 It lets imported profiles containing `GEOSITE` rules validate and start
 offline without waiting for the core's 90-second geodata download timeout.
+
+## Icons
+
+The launcher icon, notification icon, quick settings tile icon and settings
+brand icon are a vector redraw of the Clash cat logo from
+`https://github.com/MetaCubeX/mihomo/blob/v1.19.35/docs/logo.png`. The source
+artwork is part of mihomo and retains the same GPLv3 license notice included
+in `THIRD_PARTY_NOTICES/mihomo-LICENSE.txt`.

@@ -104,10 +104,10 @@ TUN 栈默认使用 `mips`；旧版本默认的 `gvisor` 会执行一次兼容�
 
 ## 图标与许可
 
-应用图标、通知、快捷磁贴和设置页品牌图标使用 Lucide 的
-[`shield-check`](https://github.com/lucide-icons/lucide/blob/main/icons/shield-check.svg)。
-原图标为 ISC 许可，完整文本见 `THIRD_PARTY_NOTICES/lucide-LICENSE.txt`，并随
-APK 打包到 `assets/licenses/lucide-LICENSE.txt`。
+应用图标、通知、快捷磁贴和设置页品牌图标使用 Clash 蓝猫标志的矢量轮廓重绘，
+源图为 `MetaCubeX/mihomo` 仓库的 `docs/logo.png`。该图标随 mihomo 以 GPLv3
+许可分发，完整文本见 `THIRD_PARTY_NOTICES/mihomo-LICENSE.txt`，并随 APK
+打包到 `assets/licenses/mihomo-LICENSE.txt`。
 
 解析官方最新稳定版并从源码重新生成 AAR：
 

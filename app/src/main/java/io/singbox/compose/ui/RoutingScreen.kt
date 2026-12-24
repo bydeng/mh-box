@@ -86,8 +86,8 @@ fun RoutingScreen(
     val groups = groupsState.groups
     val subscriptionName = snapshot.selectedMihomoProfile?.name.orEmpty()
     LaunchedEffect(groups.map { it.name }) {
-        if (expandedGroupName == null || groups.none { it.name == expandedGroupName }) {
-            expandedGroupName = groups.firstOrNull()?.name
+        if (expandedGroupName != null && groups.none { it.name == expandedGroupName }) {
+            expandedGroupName = null
         }
     }
 
