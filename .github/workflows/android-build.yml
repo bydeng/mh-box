@@ -139,6 +139,7 @@ jobs:
       MIHOMO_VERSION: ${{ needs.build.outputs.mihomo_version }}
       MIHOMO_COMMIT: ${{ needs.build.outputs.mihomo_commit }}
       GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
       RELEASE_TAG: v0.1.${{ github.run_number }}
     steps:
       - name: Download release APK artifact
