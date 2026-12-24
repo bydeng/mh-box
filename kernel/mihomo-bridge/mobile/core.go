@@ -163,6 +163,15 @@ func Start(configText string, home string) (returnErr error) {
 	default:
 	}
 	if manualAndroidTun {
+		// sing-tun closes the descriptor it receives when it stops or fails
+		// after creating its interface. Duplicate the caller's descriptor so
+		// the Android side always closes its own copy exactly once.
+		engineFd, err := duplicateFileDescriptor(tunOptions.FileDescriptor)
+		if err != nil {
+			_ = stopLocked()
+			return fmt.Errorf("duplicate Android TUN descriptor: %w", err)
+		}
+		tunOptions.FileDescriptor = engineFd
 		closer, err := sing_tun.New(tunOptions, tunnel.Tunnel)
 		if err != nil {
 			_ = stopLocked()
@@ -508,6 +517,14 @@ func PrepareProfile(
 	delete(root, "external-ui")
 	delete(root, "external-ui-url")
 	delete(root, "external-doh-server")
+	delete(root, "external-controller-tls")
+	delete(root, "external-controller-unix")
+	delete(root, "external-controller-pipe")
+	delete(root, "external-controller-cors")
+	delete(root, "ss-config")
+	delete(root, "vmess-config")
+	delete(root, "tuic-server")
+	delete(root, "tls")
 	root["external-controller"] = fmt.Sprintf("127.0.0.1:%d", controllerPort)
 	root["secret"] = secret
 	root["allow-lan"] = allowLan
@@ -540,6 +557,9 @@ func PrepareProfile(
 		dns = map[string]any{}
 		root["dns"] = dns
 	}
+	// Android supplies DNS through the VpnService/TUN portal; never bind the
+	// profile-authored listen address on the device.
+	delete(dns, "listen")
 	dns["ipv6"] = ipv6
 	if !ipv6 {
 		delete(dns, "fake-ip-range6")
@@ -558,6 +578,7 @@ func PrepareProfile(
 		// would alphabetically reorder it, so restore the original YAML node and
 		// only apply the Android IPv6 safety fields to it.
 		setNodeScalar(originalDns, "ipv6", ipv6)
+		deleteNodeMapping(originalDns, "listen")
 		if !ipv6 {
 			deleteNodeMapping(originalDns, "fake-ip-range6")
 		}
@@ -1072,6 +1093,31 @@ func validateLocalRuleProviders(configText string, home string) error {
 	return nil
 }
 
+// bundledAssetPaths are the read-only snapshots installed into the managed
+// home by MihomoAssets.ensure(). Profile providers must never overwrite them.
+var bundledAssetPaths = map[string]struct{}{
+	"GeoSite.dat":                            {},
+	"country.mmdb":                           {},
+	"rules/.version":                         {},
+	"rules/mrs/geosite-category-ads-all.mrs": {},
+	"rules/mrs/geosite-cn.mrs":               {},
+	"rules/mrs/geoip-cn.mrs":                 {},
+	"rules/mrs/geosite-private.mrs":          {},
+	"rules/mrs/geosite-microsoft@cn.mrs":     {},
+	"rules/mrs/geosite-bilibili.mrs":         {},
+	"rules/mrs/geosite-youtube.mrs":          {},
+	"rules/mrs/geosite-geolocation-!cn.mrs":  {},
+	"rules/mrs/geosite-category-ai-!cn.mrs":  {},
+	"rules/mrs/geosite-google.mrs":           {},
+	"rules/mrs/geosite-github.mrs":           {},
+	"rules/mrs/geosite-onedrive.mrs":         {},
+	"rules/mrs/geosite-microsoft.mrs":        {},
+	"rules/mrs/geosite-telegram.mrs":         {},
+	"rules/mrs/geoip-telegram.mrs":           {},
+	"rules/fakeipfilter-cn.list":             {},
+	"rules/fakeipfilter-!cn.list":            {},
+}
+
 func managedResourcePaths(root map[string]any, home string) ([]string, error) {
 	var result []string
 	for _, section := range []string{"rule-providers", "proxy-providers"} {
@@ -1095,6 +1141,14 @@ func managedResourcePaths(root map[string]any, home string) ([]string, error) {
 			clean := filepath.Clean(path)
 			if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 				return nil, fmt.Errorf("%s.%s path escapes the managed home directory", section, name)
+			}
+			if _, reserved := bundledAssetPaths[filepath.ToSlash(clean)]; reserved {
+				builtinYoutube := section == "rule-providers" &&
+					name == builtinYoutubeProvider &&
+					filepath.ToSlash(clean) == "rules/mrs/geosite-youtube.mrs"
+				if !builtinYoutube {
+					return nil, fmt.Errorf("%s.%s path conflicts with a bundled read-only resource: %s", section, name, clean)
+				}
 			}
 			result = append(result, clean)
 		}

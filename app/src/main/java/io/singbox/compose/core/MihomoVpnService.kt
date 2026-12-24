@@ -322,9 +322,9 @@ class MihomoVpnService : VpnService() {
             var pendingEngineFd = 0
             try {
                 if (vpnMode) {
-                    // sing-tun owns and closes the descriptor it receives.
-                    // Hand it a duplicate so closing the VpnService owner after
-                    // native shutdown cannot close the same number twice.
+                    // The native bridge duplicates this descriptor before
+                    // handing it to sing-tun, so VpnService closes its own
+                    // duplicate here exactly once on both success and failure.
                     val duplicate = tunInterface?.dup()
                         ?: error("无法复制 TUN 文件描述符")
                     pendingEngineFd = duplicate.detachFd()
@@ -345,12 +345,6 @@ class MihomoVpnService : VpnService() {
                     proxyProviderOverrideJson = proxyProviderOverrideJson,
                     stack = stack,
                 )
-                // From here on the native engine owns the duplicate. In
-                // particular, sing-tun closes it on some failed start paths;
-                // closing the same fd number again from Kotlin could hit an
-                // unrelated descriptor that has since reused that number.
-                // Keep Kotlin cleanup only for failures before this handoff.
-                pendingEngineFd = 0
                 MihomoNative.start(normalized, home.absolutePath)
                 proxyGroupOrder = runCatching {
                     JSONArray(MihomoNative.proxyGroupOrder()).stringsOrEmpty()

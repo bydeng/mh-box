@@ -73,4 +73,54 @@ class ProxyGroupsParserTest {
         assertEquals(126, providerNode.delayMs)
         assertEquals(ProxyDelayStatus.MEASURED, providerNode.delayStatus)
     }
+
+    @Test
+    fun filtersUnsafeProxyGroupIconUrls() {
+        assertTrue(isAllowedProxyGroupIconUrl("https://example.com/main.svg"))
+        assertTrue(isAllowedProxyGroupIconUrl("https://raw.githubusercontent.com/icons/a.png"))
+        for (rejected in listOf(
+            null,
+            "",
+            "http://example.com/main.png",
+            "https://127.0.0.1/icon.png",
+            "https://localhost/icon.png",
+            "https://sub.localhost/icon.png",
+            "https://[::1]/icon.png",
+            "https://10.0.0.1/icon.png",
+            "https://172.16.0.1/icon.png",
+            "https://192.168.1.1/icon.png",
+            "https://169.254.169.254/latest",
+            "https://198.18.0.1/icon.png",
+            "https://2130706433/icon.png",
+            "https://intranet/icon.png",
+            "https://user@example.com/icon.png",
+            "file:///etc/passwd",
+            "content://example/icon.png",
+            "data:image/png;base64,AAAA",
+        )) {
+            assertFalse("expected unsafe icon URL to be rejected: $rejected", isAllowedProxyGroupIconUrl(rejected))
+        }
+    }
+
+    @Test
+    fun dropsUnsafeIconFromParsedGroup() {
+        val snapshot = JSONObject(
+            """
+            {
+              "proxies": {
+                "main": {
+                  "type": "Selector",
+                  "now": "node",
+                  "all": ["node"],
+                  "icon": "http://127.0.0.1:2080/icon.png"
+                },
+                "node": {"type": "Socks5", "alive": true}
+              }
+            }
+            """.trimIndent(),
+        )
+        val groups = ProxyGroupsParser.parse(snapshot)
+        assertEquals(1, groups.size)
+        assertEquals(null, groups.single().icon)
+    }
 }

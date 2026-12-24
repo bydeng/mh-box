@@ -292,6 +292,128 @@ iptables:
 	}
 }
 
+func TestPrepareProfileStripsProfileOwnedListeners(t *testing.T) {
+	home := t.TempDir()
+	installBundledYoutubeRule(t, home)
+	imported := `mixed-port: 7890
+allow-lan: true
+external-controller: 0.0.0.0:9090
+secret: user-secret
+external-controller-tls: 0.0.0.0:9443
+external-controller-unix: /data/user/0/io.singbox.compose/shared_prefs/prefs.xml
+external-controller-pipe: \\.\pipe\mihomo
+external-controller-cors:
+  allow-origins: ["*"]
+  allow-private-network: true
+ss-config: "ss://YWVzLTEyOC1nY206cGFzcw==@0.0.0.0:8388"
+vmess-config: "vmess://example"
+tuic-server:
+  enable: true
+  listen: 0.0.0.0:24443
+tls:
+  certificate: /tmp/cert.pem
+  private-key: /tmp/key.pem
+proxies:
+  - {name: local, type: socks5, server: example.com, port: 1080}
+proxy-groups:
+  - {name: proxy, type: select, proxies: [local]}
+rules:
+  - MATCH,proxy
+dns:
+  enable: true
+  listen: 0.0.0.0:5353
+  ipv6: true
+  fake-ip-range6: "fc00::/18"
+tun:
+  enable: false
+`
+	normalized, err := PrepareProfile(
+		imported, home, 1, 2080, 19097, "generated-secret", true, false, false,
+		false, "", false, "", "gvisor",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := decodeYamlMap(t, normalized)
+	for _, key := range []string{
+		"external-controller-tls",
+		"external-controller-unix",
+		"external-controller-pipe",
+		"external-controller-cors",
+		"ss-config",
+		"vmess-config",
+		"tuic-server",
+		"tls",
+	} {
+		if _, exists := root[key]; exists {
+			t.Errorf("normalized profile retained profile-owned listener field %q:\n%s", key, normalized)
+		}
+	}
+	dns, _ := root["dns"].(map[string]any)
+	if _, exists := dns["listen"]; exists {
+		t.Errorf("normalized profile retained dns.listen:\n%s", normalized)
+	}
+}
+
+func TestPrepareProfileRejectsProvidersTargetingBundledAssets(t *testing.T) {
+	for _, path := range []string{
+		"GeoSite.dat",
+		"./rules/mrs/geosite-youtube.mrs",
+		"rules/mrs/geosite-youtube.mrs",
+		"rules/fakeipfilter-cn.list",
+		"country.mmdb",
+	} {
+		t.Run(path, func(t *testing.T) {
+			home := t.TempDir()
+			installBundledYoutubeRule(t, home)
+			imported := fmt.Sprintf(`proxies:
+  - {name: local, type: socks5, server: example.com, port: 1080}
+proxy-groups:
+  - {name: proxy, type: select, proxies: [local]}
+proxy-providers:
+  shadow:
+    type: http
+    interval: 3600
+    url: "https://provider.example/sub.yaml"
+    path: %q
+rules:
+  - MATCH,proxy
+`, path)
+			_, err := PrepareProfile(
+				imported, home, 1, 2080, 19097, "generated-secret", true, false, false,
+				false, "", false, "", "gvisor",
+			)
+			if err == nil || !strings.Contains(err.Error(), "bundled read-only resource") {
+				t.Fatalf("provider path %q was not rejected as a bundled asset: %v", path, err)
+			}
+		})
+	}
+}
+
+func TestPrepareProfileAllowsNonReservedProviderPaths(t *testing.T) {
+	home := t.TempDir()
+	installBundledYoutubeRule(t, home)
+	imported := `proxies:
+  - {name: local, type: socks5, server: example.com, port: 1080}
+proxy-groups:
+  - {name: proxy, type: select, proxies: [local]}
+proxy-providers:
+  keep:
+    type: http
+    interval: 3600
+    url: "https://provider.example/sub.yaml"
+    path: "providers/keep.yaml"
+rules:
+  - MATCH,proxy
+`
+	if _, err := PrepareProfile(
+		imported, home, 1, 2080, 19097, "generated-secret", true, false, false,
+		false, "", false, "", "gvisor",
+	); err != nil {
+		t.Fatalf("non-reserved provider path was rejected: %v", err)
+	}
+}
+
 func TestPrepareProfileInjectsYoutubeQuicRuleBeforeYoutubeRules(t *testing.T) {
 	home := t.TempDir()
 	installBundledYoutubeRule(t, home)

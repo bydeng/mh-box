@@ -1,5 +1,6 @@
 package io.singbox.compose.core
 
+import java.net.URI
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
@@ -170,7 +171,7 @@ internal object ProxyGroupsParser {
                     type = value.optString("type", "Proxy"),
                     selected = selected,
                     options = options,
-                    icon = value.optString("icon").takeIf(String::isNotBlank),
+                    icon = value.optString("icon").takeIf(::isAllowedProxyGroupIconUrl),
                 )
             }
         }
@@ -191,4 +192,44 @@ internal object ProxyGroupsParser {
                 .thenBy { it.name.lowercase() },
         )
     }
+}
+
+private val IPV4_LITERAL = Regex("""^(\d{1,3})(\.\d{1,3}){3}$""")
+
+/**
+ * Profile-controlled icon URLs may only point at public HTTPS hosts. Rejecting
+ * loopback/private literals and non-HTTPS schemes prevents subscriptions from
+ * probing local services or downgrading the request.
+ */
+internal fun isAllowedProxyGroupIconUrl(raw: String?): Boolean {
+    val value = raw?.trim().orEmpty()
+    if (value.isEmpty()) return false
+    val uri = runCatching { URI(value) }.getOrNull() ?: return false
+    if (!uri.scheme.equals("https", ignoreCase = true)) return false
+    if (uri.rawUserInfo != null) return false
+    val host = uri.host?.lowercase()?.trimEnd('.')?.takeIf(String::isNotEmpty) ?: return false
+    if (host == "localhost" || host.endsWith(".localhost")) return false
+    if (host.contains(':') || host.contains('%')) return false
+    if (IPV4_LITERAL.matches(host)) {
+        val octets = host.split('.').map { it.toIntOrNull() ?: return false }
+        if (octets.any { it !in 0..255 }) return false
+        return isPublicIpv4(octets[0], octets[1], octets[2])
+    }
+    // Non-canonical numeric hosts (decimal/octal/hex IP encodings) are refused.
+    if (host.all { it.isDigit() || it == '.' }) return false
+    return host.contains('.')
+}
+
+private fun isPublicIpv4(a: Int, b: Int, c: Int): Boolean = when {
+    a == 0 || a == 10 || a == 127 || a >= 224 -> false
+    a == 100 && b in 64..127 -> false
+    a == 169 && b == 254 -> false
+    a == 172 && b in 16..31 -> false
+    a == 192 && b == 168 -> false
+    a == 192 && b == 0 && (c == 0 || c == 2) -> false
+    a == 192 && b == 88 && c == 99 -> false
+    a == 198 && (b == 18 || b == 19) -> false
+    a == 198 && b == 51 && c == 100 -> false
+    a == 203 && b == 0 && c == 113 -> false
+    else -> true
 }
