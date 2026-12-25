@@ -294,6 +294,8 @@ private fun EditMihomoDialog(
     var saving by remember(profile.id) { mutableStateOf(false) }
     var error by remember(profile.id) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val yamlColors = rememberYamlHighlightColors()
+    val yamlTransformation = remember(yamlColors) { YamlHighlightVisualTransformation(yamlColors) }
 
     LaunchedEffect(profile.id) {
         loading = true
@@ -384,10 +386,12 @@ private fun EditMihomoDialog(
                 .weight(1f),
             enabled = !loading && !saving,
             label = { Text("完整 mihomo YAML") },
+            visualTransformation = yamlTransformation,
             textStyle = MaterialTheme.typography.bodySmall.copy(
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurface,
             ),
             shape = RoundedCornerShape(12.dp),
         )

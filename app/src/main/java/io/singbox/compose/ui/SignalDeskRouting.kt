@@ -409,12 +409,37 @@ private fun SignalProxyGroupHeader(
                 .padding(start = 11.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SignalTile(
-                iconRes = iconRes,
-                tone = tone,
-                size = 40.dp,
-                corner = 14.dp,
-            )
+            if (!group.icon.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(p.surface2)
+                        .border(1.dp, p.lineSoft, RoundedCornerShape(14.dp))
+                        .padding(4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ProxyGroupIcon(
+                        icon = group.icon,
+                        modifier = Modifier.fillMaxSize(),
+                        fallback = {
+                            SignalTile(
+                                iconRes = iconRes,
+                                tone = tone,
+                                size = 30.dp,
+                                corner = 10.dp,
+                            )
+                        },
+                    )
+                }
+            } else {
+                SignalTile(
+                    iconRes = iconRes,
+                    tone = tone,
+                    size = 40.dp,
+                    corner = 14.dp,
+                )
+            }
             Column(
                 modifier = Modifier
                     .weight(1f)

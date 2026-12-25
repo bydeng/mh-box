@@ -382,12 +382,15 @@ private fun ProxyGroupHeader(
 }
 
 @Composable
-private fun ProxyGroupIcon(
+internal fun ProxyGroupIcon(
     icon: String?,
     modifier: Modifier = Modifier,
+    fallback: @Composable () -> Unit = { ProxyGroupFallbackIcon(Modifier.fillMaxSize()) },
 ) {
     if (icon.isNullOrBlank()) {
-        ProxyGroupFallbackIcon(modifier)
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            ProxyGroupFallbackIcon(Modifier.fillMaxSize())
+        }
         return
     }
     SubcomposeAsyncImage(
@@ -395,8 +398,12 @@ private fun ProxyGroupIcon(
         contentDescription = null,
         modifier = modifier,
         contentScale = ContentScale.Fit,
-        loading = { ProxyGroupFallbackIcon(Modifier.fillMaxSize()) },
-        error = { ProxyGroupFallbackIcon(Modifier.fillMaxSize()) },
+        loading = {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { fallback() }
+        },
+        error = {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { fallback() }
+        },
         success = { SubcomposeAsyncImageContent() },
     )
 }
