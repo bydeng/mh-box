@@ -38,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -129,7 +128,7 @@ internal fun SignalRoutingScreen(
                     subtitle = if (groups.isEmpty()) {
                         "策略组与节点"
                     } else {
-                        "${groups.size} 个策略组，自动择优与手动切换"
+                        "${groups.size} 个策略组，测速与手动切换"
                     },
                     actions = {
                         SignalCapsuleButton(
@@ -176,13 +175,6 @@ internal fun SignalRoutingScreen(
                 }
             }
         } else {
-            item(key = "signal-proxy-auto-pick") {
-                SignalAutoPickCard(
-                    groups = groups,
-                    fallbackNode = connection.nodeName,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
             items(
                 items = entries,
                 key = { it.key },
@@ -200,7 +192,7 @@ internal fun SignalRoutingScreen(
                         },
                         modifier = Modifier
                             .padding(horizontal = 16.dp)
-                            .padding(top = if (entry.first) 9.dp else 9.dp),
+                            .padding(top = 9.dp),
                     )
 
                     is SignalProxyEntry.Option -> SignalProxyOptionItem(
@@ -235,132 +227,6 @@ private fun SignalProxyMessageCard(
             style = signalBodyStyle(12.5.sp, FontWeight.Medium),
             color = if (isError) p.roseInk else p.muted,
         )
-    }
-}
-
-@Composable
-private fun SignalAutoPickCard(
-    groups: List<ProxyGroupState>,
-    fallbackNode: String,
-    modifier: Modifier = Modifier,
-) {
-    val p = signalPalette()
-    val best = remember(groups) {
-        groups.asSequence()
-            .flatMap { it.options.asSequence() }
-            .filter { it.alive && it.delayMs != null && !it.delayStatus.isFailure() }
-            .minByOrNull { it.delayMs ?: Int.MAX_VALUE }
-    }
-    val selectedName = remember(groups) {
-        groups.firstOrNull { it.selected.isNotBlank() }?.selected.orEmpty()
-    }
-    val pickName = best?.name
-        ?: selectedName.ifBlank { fallbackNode }
-    val pickDelay = best?.delayMs ?: findNodeLatency(groups, pickName)
-    val trimmed = pickName.withoutNodeFlagEmoji()
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(112.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(Brush.linearGradient(listOf(p.skySoft, p.surface)))
-            .border(1.dp, p.skyLine, RoundedCornerShape(24.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(end = 96.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Icon(
-                    painterResource(appIconRes(R.drawable.ic_sync)),
-                    contentDescription = null,
-                    tint = p.skyInk,
-                    modifier = Modifier.size(13.dp),
-                )
-                Text(
-                    "自动择优",
-                    style = signalBodyStyle(11.sp, FontWeight.Bold),
-                    color = p.skyInk,
-                )
-            }
-            Row(
-                modifier = Modifier.padding(top = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                if (trimmed.isNotBlank()) {
-                    SignalFlag(pickName, size = 21.dp)
-                    Text(
-                        trimmed,
-                        style = signalDisplayStyle(21.sp, FontWeight.ExtraBold, (-0.2).sp, 23.sp),
-                        color = p.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                } else {
-                    Text(
-                        "暂无可用节点",
-                        style = signalDisplayStyle(19.sp, FontWeight.Bold, 0.sp, 22.sp),
-                        color = p.ink,
-                    )
-                }
-            }
-            Text(
-                "按延迟排序，故障时自动切换",
-                modifier = Modifier.padding(top = 5.dp),
-                style = signalBodyStyle(11.sp, FontWeight.Medium),
-                color = p.muted,
-                maxLines = 1,
-            )
-        }
-        Column(
-            modifier = Modifier.align(Alignment.TopEnd),
-            horizontalAlignment = Alignment.End,
-        ) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    pickDelay?.toString() ?: "--",
-                    style = signalDisplayStyle(31.sp, FontWeight.Bold, 0.sp, 31.sp),
-                    color = p.skyInk,
-                )
-                Text(
-                    "ms",
-                    modifier = Modifier.padding(start = 2.dp, bottom = 2.dp),
-                    style = signalBodyStyle(11.sp, FontWeight.SemiBold),
-                    color = p.skyInk,
-                )
-            }
-            Text(
-                "当前最低延迟",
-                modifier = Modifier.padding(top = 3.dp),
-                style = signalBodyStyle(10.sp, FontWeight.SemiBold),
-                color = p.muted,
-            )
-        }
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .height(30.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            val heights = listOf(11, 20, 15, 30, 22)
-            heights.forEachIndexed { index, h ->
-                Box(
-                    modifier = Modifier
-                        .width(5.dp)
-                        .height(h.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(if (index == 3) p.skyInk else p.skyLine),
-                )
-            }
-        }
     }
 }
 
@@ -410,28 +276,18 @@ private fun SignalProxyGroupHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!group.icon.isNullOrBlank()) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(p.surface2)
-                        .border(1.dp, p.lineSoft, RoundedCornerShape(14.dp))
-                        .padding(4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ProxyGroupIcon(
-                        icon = group.icon,
-                        modifier = Modifier.fillMaxSize(),
-                        fallback = {
-                            SignalTile(
-                                iconRes = iconRes,
-                                tone = tone,
-                                size = 30.dp,
-                                corner = 10.dp,
-                            )
-                        },
-                    )
-                }
+                ProxyGroupIcon(
+                    icon = group.icon,
+                    modifier = Modifier.size(40.dp),
+                    fallback = {
+                        SignalTile(
+                            iconRes = iconRes,
+                            tone = tone,
+                            size = 40.dp,
+                            corner = 14.dp,
+                        )
+                    },
+                )
             } else {
                 SignalTile(
                     iconRes = iconRes,
