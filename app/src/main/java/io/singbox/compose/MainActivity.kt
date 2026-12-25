@@ -34,7 +34,7 @@ import io.singbox.compose.data.RuntimeMode
 import io.singbox.compose.data.StartRequest
 import io.singbox.compose.ui.AppViewModel
 import io.singbox.compose.ui.AppUiActions
-import io.singbox.compose.ui.MorandiTheme
+import io.singbox.compose.ui.MhxAppTheme
 import io.singbox.compose.ui.SingBoxApp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.filter
@@ -195,10 +195,11 @@ class MainActivity : ComponentActivity() {
                                 ServiceController.closeConnections(this@MainActivity)
                             },
                             onTheme = viewModel::updateTheme,
+                            onThemeStyle = viewModel::updateThemeStyle,
                 onRestartConnection = ::restartVpnNow,
                 onStopConnection = ::stopTunnel,
             )
-            MorandiTheme(snapshot.settings.themeMode) {
+            MhxAppTheme(snapshot.settings.themeMode, snapshot.settings.themeStyle) {
                 SingBoxApp(
                     snapshot = snapshot,
                     connection = connection,

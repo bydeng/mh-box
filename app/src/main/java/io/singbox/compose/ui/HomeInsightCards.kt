@@ -81,7 +81,7 @@ internal fun HomeConfigurationCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                painterResource(R.drawable.ic_page_nodes),
+                painterResource(appIconRes(R.drawable.ic_page_nodes)),
                 contentDescription = null,
                 modifier = Modifier.size(22.dp),
                 tint = semantic.sand,
@@ -109,7 +109,7 @@ internal fun HomeConfigurationCard(
                 )
             }
             Icon(
-                painterResource(R.drawable.ic_arrow_forward),
+                painterResource(appIconRes(R.drawable.ic_arrow_forward)),
                 contentDescription = "进入配置管理",
                 modifier = Modifier.size(16.dp),
                 tint = semantic.subtle,
@@ -139,7 +139,7 @@ internal fun HomeUnlockTestEntryCard(onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                painterResource(R.drawable.ic_globe),
+                painterResource(appIconRes(R.drawable.ic_globe)),
                 contentDescription = null,
                 modifier = Modifier.size(22.dp),
                 tint = semantic.blue,
@@ -163,7 +163,7 @@ internal fun HomeUnlockTestEntryCard(onClick: () -> Unit) {
                 )
             }
             Icon(
-                painterResource(R.drawable.ic_arrow_forward),
+                painterResource(appIconRes(R.drawable.ic_arrow_forward)),
                 contentDescription = "进入解锁测试",
                 modifier = Modifier.size(16.dp),
                 tint = semantic.subtle,
@@ -229,7 +229,7 @@ internal fun HomeIpInfoCard() {
         action = {
             IconButton(onClick = { refresh() }, enabled = !refreshing) {
                 Icon(
-                    painterResource(R.drawable.ic_restart),
+                    painterResource(appIconRes(R.drawable.ic_restart)),
                     contentDescription = "刷新 IP 信息",
                     tint = AppSemanticColors.muted,
                     modifier = Modifier.size(19.dp),
@@ -274,9 +274,9 @@ internal fun HomeIpInfoCard() {
                             onClick = { showIp = !showIp },
                         ) {
                             Icon(
-                                painterResource(
+                                painterResource(appIconRes(
                                     if (showIp) R.drawable.ic_eye_off else R.drawable.ic_eye,
-                                ),
+                                )),
                                 contentDescription = if (showIp) "隐藏 IP" else "显示 IP",
                                 modifier = Modifier.size(16.dp),
                                 tint = AppSemanticColors.muted,
@@ -376,7 +376,7 @@ internal fun HomeClashInfoCard(
                     connection.status == VpnStatus.CONNECTING,
             ) {
                 Icon(
-                    painterResource(R.drawable.ic_restart),
+                    painterResource(appIconRes(R.drawable.ic_restart)),
                     contentDescription = "重启内核",
                     tint = AppSemanticColors.muted,
                     modifier = Modifier.size(19.dp),
@@ -497,7 +497,7 @@ private fun InsightCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    painterResource(iconRes),
+                    painterResource(appIconRes(iconRes)),
                     contentDescription = null,
                     modifier = Modifier.size(19.dp),
                     tint = iconTint,
@@ -636,7 +636,7 @@ private fun ClashInfoLine(
             if (onClick != null) {
                 Spacer(Modifier.width(4.dp))
                 Icon(
-                    painterResource(R.drawable.ic_arrow_right),
+                    painterResource(appIconRes(R.drawable.ic_arrow_right)),
                     contentDescription = "查看规则",
                     modifier = Modifier.size(13.dp),
                     tint = semantic.subtle,

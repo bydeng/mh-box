@@ -142,7 +142,7 @@ fun RulesScreen(
                     label = { Text("搜索规则、类型或策略") },
                     leadingIcon = {
                         Icon(
-                            painterResource(R.drawable.ic_search),
+                            painterResource(appIconRes(R.drawable.ic_search)),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )

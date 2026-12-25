@@ -356,7 +356,7 @@ private fun ConnectionGroupChip(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(
-                painterResource(iconRes),
+                painterResource(appIconRes(iconRes)),
                 contentDescription = null,
                 tint = contentColor,
                 modifier = Modifier.size(15.dp),
@@ -435,7 +435,7 @@ private fun ConnectionActionChip(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
-                painterResource(iconRes),
+                painterResource(appIconRes(iconRes)),
                 contentDescription = null,
                 tint = tint.copy(alpha = alpha),
                 modifier = Modifier.size(12.dp),
@@ -671,7 +671,7 @@ private fun TrafficCapsule(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
-                painterResource(iconRes),
+                painterResource(appIconRes(iconRes)),
                 contentDescription = contentDescription,
                 tint = tint,
                 modifier = Modifier.size(12.dp),
@@ -781,7 +781,7 @@ private fun ConnectionRow(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
-                        painterResource(R.drawable.ic_arrow_right),
+                        painterResource(appIconRes(R.drawable.ic_arrow_right)),
                         contentDescription = null,
                         tint = semantic.muted,
                         modifier = Modifier.size(12.dp),
@@ -860,7 +860,7 @@ private fun ConnectionNodePill(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                painterResource(R.drawable.ic_nav_nodes),
+                painterResource(appIconRes(R.drawable.ic_nav_nodes)),
                 contentDescription = null,
                 tint = if (connected) semantic.sage else semantic.subtle,
                 modifier = Modifier.size(10.dp),
@@ -1000,7 +1000,7 @@ private fun InlineTraffic(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Icon(
-            painterResource(iconRes),
+            painterResource(appIconRes(iconRes)),
             contentDescription = label,
             tint = tint,
             modifier = Modifier.size(10.dp),

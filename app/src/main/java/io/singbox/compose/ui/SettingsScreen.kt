@@ -79,6 +79,7 @@ import io.singbox.compose.R
 import io.singbox.compose.core.WifiSsidReader
 import io.singbox.compose.data.AppNetworking
 import io.singbox.compose.data.AppProxyMode
+import io.singbox.compose.data.AppThemeStyle
 import io.singbox.compose.data.ConfigBuilder
 import io.singbox.compose.data.DnsDefaults
 import io.singbox.compose.data.DnsOverrideSettings
@@ -110,6 +111,7 @@ import kotlinx.coroutines.withContext
 fun SettingsScreen(
     snapshot: UiSnapshot,
     onTheme: (ThemeMode) -> Unit,
+    onThemeStyle: (AppThemeStyle) -> Unit = {},
     onAppProxy: (AppProxyMode, Set<String>) -> Unit,
     onConfirmAppListAccess: () -> Unit,
     onBlockedWifi: (Set<String>) -> Unit,
@@ -219,7 +221,7 @@ fun SettingsScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(
-                        painterResource(R.drawable.ic_settings_brand),
+                        painterResource(appIconRes(R.drawable.ic_settings_brand)),
                         contentDescription = null,
                         modifier = Modifier.size(31.dp),
                     )
@@ -259,7 +261,7 @@ fun SettingsScreen(
                     )
                 }
                 Icon(
-                    painterResource(R.drawable.ic_arrow_forward),
+                    painterResource(appIconRes(R.drawable.ic_arrow_forward)),
                     contentDescription = null,
                     modifier = Modifier.padding(start = 4.dp).size(14.dp),
                     tint = AppSemanticColors.subtle,
@@ -379,6 +381,8 @@ fun SettingsScreen(
         Spacer(Modifier.height(AppDimens.SectionSpacing))
         SectionLabel("外观", modifier = Modifier.padding(horizontal = 4.dp))
         Spacer(Modifier.height(6.dp))
+        ThemeStyleSelector(snapshot.settings.themeStyle, onThemeStyle)
+        Spacer(Modifier.height(8.dp))
         ThemeSelector(snapshot.settings.themeMode, onTheme)
     }
 
@@ -599,7 +603,7 @@ private fun ThemeSelector(selected: ThemeMode, onSelected: (ThemeMode) -> Unit) 
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        painterResource(iconRes),
+                        painterResource(appIconRes(iconRes)),
                         contentDescription = null,
                         tint = if (active) {
                             if (dark) MaterialTheme.colorScheme.primary else AppSemanticColors.sage
@@ -619,6 +623,96 @@ private fun ThemeSelector(selected: ThemeMode, onSelected: (ThemeMode) -> Unit) 
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeStyleSelector(selected: AppThemeStyle, onSelected: (AppThemeStyle) -> Unit) {
+    val styles = listOf(
+        Triple(AppThemeStyle.CLASSIC, "原版", R.drawable.ic_theme_auto),
+        Triple(AppThemeStyle.SIGNAL_DESK, "信号台", R.drawable.ic_nav_routing),
+    )
+    val segmentShape = RoundedCornerShape(AppDimens.CardCorner)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(AppDimens.LargeCardCorner),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+        border = androidx.compose.foundation.BorderStroke(
+            AppDimens.BorderWidth,
+            AppSemanticColors.line.copy(alpha = 0.85f),
+        ),
+        tonalElevation = 0.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            styles.forEach { (style, label, iconRes) ->
+                val active = selected == style
+                val dark = LocalIsDarkTheme.current
+                val activeTextColor = if (dark) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    AppSemanticColors.sage
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 42.dp)
+                        .clip(segmentShape)
+                        .background(
+                            if (active) {
+                                if (dark) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.82f)
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                }
+                            } else {
+                                Color.Transparent
+                            },
+                        )
+                        .then(
+                            if (active) {
+                                Modifier.border(
+                                    AppDimens.BorderWidth,
+                                    MaterialTheme.colorScheme.primary,
+                                    segmentShape,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .clickable { onSelected(style) }
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painterResource(appIconRes(iconRes)),
+                        contentDescription = null,
+                        tint = if (active) {
+                            if (dark) MaterialTheme.colorScheme.primary else AppSemanticColors.sage
+                        } else {
+                            AppSemanticColors.muted
+                        },
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        label,
+                        modifier = Modifier.padding(start = 5.dp),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                        ),
+                        color = if (active) activeTextColor else AppSemanticColors.muted,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -1662,7 +1756,7 @@ private fun UpdateAutoEndpointRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painterResource(if (selected) R.drawable.ic_check else R.drawable.ic_sync),
+                    painterResource(appIconRes(if (selected) R.drawable.ic_check else R.drawable.ic_sync)),
                     contentDescription = null,
                     tint = if (selected) onAccent else AppSemanticColors.blue,
                     modifier = Modifier.size(if (selected) 13.dp else 14.dp),
@@ -1760,7 +1854,7 @@ private fun UpdateEndpointRow(
             ) {
                 if (selected) {
                     Icon(
-                        painterResource(R.drawable.ic_check),
+                        painterResource(appIconRes(R.drawable.ic_check)),
                         contentDescription = null,
                         tint = onAccent,
                         modifier = Modifier.size(13.dp),
@@ -1814,7 +1908,7 @@ private fun UpdateEndpointRow(
                     modifier = Modifier.size(38.dp),
                 ) {
                     Icon(
-                        painterResource(R.drawable.ic_delete),
+                        painterResource(appIconRes(R.drawable.ic_delete)),
                         contentDescription = "删除 ${result.accelerator.name}",
                         tint = if (controlsEnabled) {
                             AppSemanticColors.rose
@@ -1931,7 +2025,7 @@ private fun WifiFilterDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    painterResource(R.drawable.ic_wifi),
+                    painterResource(appIconRes(R.drawable.ic_wifi)),
                     contentDescription = null,
                     tint = AppSemanticColors.blue,
                     modifier = Modifier.size(18.dp),
@@ -2051,7 +2145,7 @@ private fun WifiFilterDialog(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    painterResource(R.drawable.ic_wifi),
+                                    painterResource(appIconRes(R.drawable.ic_wifi)),
                                     contentDescription = null,
                                     tint = AppSemanticColors.blue,
                                     modifier = Modifier.size(18.dp),
@@ -2088,7 +2182,7 @@ private fun WifiFilterDialog(
                                 modifier = Modifier.size(40.dp),
                             ) {
                                 Icon(
-                                    painterResource(R.drawable.ic_delete),
+                                    painterResource(appIconRes(R.drawable.ic_delete)),
                                     contentDescription = "删除",
                                     tint = AppSemanticColors.rose,
                                     modifier = Modifier.size(17.dp),

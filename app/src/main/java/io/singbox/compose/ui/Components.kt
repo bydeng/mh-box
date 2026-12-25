@@ -123,7 +123,7 @@ fun BrandHeader(
         }
         if (onMore != null) {
             RoundIconButton(onClick = onMore) {
-                Icon(painterResource(R.drawable.ic_more), contentDescription = "更多")
+                Icon(painterResource(appIconRes(R.drawable.ic_more)), contentDescription = "更多")
             }
         }
     }
@@ -361,7 +361,7 @@ fun ScreenHeader(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    painterResource(iconRes),
+                    painterResource(appIconRes(iconRes)),
                     contentDescription = null,
                     tint = semantic.sage,
                     modifier = Modifier.size(23.dp),
@@ -447,7 +447,7 @@ fun HeaderIconButton(
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
-                painterResource(iconRes),
+                painterResource(appIconRes(iconRes)),
                 contentDescription = contentDescription,
                 tint = content,
                 modifier = Modifier.size(17.dp),
@@ -498,7 +498,7 @@ fun MiniBadge(
     ) {
         if (iconRes != null) {
             Icon(
-                painterResource(iconRes),
+                painterResource(appIconRes(iconRes)),
                 contentDescription = null,
                 tint = tint,
                 modifier = Modifier.size(size * 0.58f),
@@ -542,7 +542,7 @@ fun SoftIconButton(
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
-                painterResource(iconRes),
+                painterResource(appIconRes(iconRes)),
                 contentDescription = contentDescription,
                 tint = if (!enabled) {
                     AppSemanticColors.subtle.copy(alpha = 0.6f)
@@ -631,7 +631,7 @@ fun CompactSettingRow(
             onClick != null -> {
                 Spacer(Modifier.size(4.dp))
                 Icon(
-                    painterResource(R.drawable.ic_arrow_forward),
+                    painterResource(appIconRes(R.drawable.ic_arrow_forward)),
                     contentDescription = null,
                     tint = AppSemanticColors.subtle,
                     modifier = Modifier.size(13.dp),
@@ -935,7 +935,7 @@ fun HeaderCapsuleButton(
         ) {
             if (iconRes != null) {
                 Icon(
-                    painterResource(iconRes),
+                    painterResource(appIconRes(iconRes)),
                     contentDescription = null,
                     modifier = Modifier.size(13.dp),
                 )

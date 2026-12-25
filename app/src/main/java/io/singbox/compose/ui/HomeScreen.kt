@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.singbox.compose.R
 import io.singbox.compose.core.VpnConnectionState
 import io.singbox.compose.core.VpnStatus
+import io.singbox.compose.data.AppThemeStyle
 import io.singbox.compose.data.UiSnapshot
 import kotlinx.coroutines.delay
 
@@ -180,6 +181,7 @@ private fun ConnectionHero(
 ) {
     val semantic = AppSemanticColors
     val dark = LocalIsDarkTheme.current
+    val signalStyle = LocalAppThemeStyle.current == AppThemeStyle.SIGNAL_DESK
     val connected = connection.status == VpnStatus.CONNECTED
     val connecting = connection.status == VpnStatus.CONNECTING
     val statusText = when (connection.status) {
@@ -188,11 +190,20 @@ private fun ConnectionHero(
         VpnStatus.ERROR -> "连接失败"
         VpnStatus.DISCONNECTED -> "未连接"
     }
-    val statusTargetColor = when (connection.status) {
-        VpnStatus.CONNECTED -> semantic.statusConnected
-        VpnStatus.CONNECTING -> semantic.blue
-        VpnStatus.ERROR -> semantic.rose
-        VpnStatus.DISCONNECTED -> semantic.muted
+    val statusTargetColor = if (signalStyle) {
+        when (connection.status) {
+            VpnStatus.CONNECTED -> Color(0xFFD9F36A)
+            VpnStatus.CONNECTING -> Color(0xFFB7D8F0)
+            VpnStatus.ERROR -> Color(0xFFFF9A7A)
+            VpnStatus.DISCONNECTED -> MaterialTheme.colorScheme.onSurface
+        }
+    } else {
+        when (connection.status) {
+            VpnStatus.CONNECTED -> semantic.statusConnected
+            VpnStatus.CONNECTING -> semantic.blue
+            VpnStatus.ERROR -> semantic.rose
+            VpnStatus.DISCONNECTED -> semantic.muted
+        }
     }
     val statusColor by animateColorAsState(
         targetValue = statusTargetColor,
@@ -308,20 +319,57 @@ private fun ConnectionHero(
         label = "powerPressedScale",
     )
     val powerColors = when {
-        connecting -> if (dark) {
-            listOf(semantic.powerConnectingStart, semantic.powerConnectingEnd)
-        } else {
-            listOf(semantic.powerConnectingStart, semantic.powerConnectingEnd)
+        connecting -> listOf(semantic.powerConnectingStart, semantic.powerConnectingEnd)
+        connected -> listOf(semantic.powerConnectedStart, semantic.powerConnectedEnd)
+        else -> listOf(semantic.powerIdleStart, semantic.powerIdleEnd)
+    }
+
+    val signalOnDark = connected || connecting || connection.status == VpnStatus.ERROR
+    val heroBrush = if (signalStyle) {
+        when (connection.status) {
+            VpnStatus.CONNECTED -> Brush.linearGradient(
+                listOf(Color(0xFF0E3A2F), Color(0xFF08271F)),
+            )
+            VpnStatus.CONNECTING -> Brush.linearGradient(
+                listOf(Color(0xFF1C609B), Color(0xFF0B3152)),
+            )
+            VpnStatus.ERROR -> Brush.linearGradient(
+                listOf(Color(0xFF552A24), Color(0xFF2B1513)),
+            )
+            VpnStatus.DISCONNECTED -> Brush.linearGradient(
+                listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surface),
+            )
         }
-        connected -> if (dark) {
-            listOf(semantic.powerConnectedStart, semantic.powerConnectedEnd)
-        } else {
-            listOf(semantic.powerConnectedStart, semantic.powerConnectedEnd)
-        }
-        else -> if (dark) {
-            listOf(semantic.powerIdleStart, semantic.powerIdleEnd)
-        } else {
-            listOf(semantic.powerIdleStart, semantic.powerIdleEnd)
+    } else {
+        Brush.linearGradient(listOf(semantic.heroStart, semantic.heroEnd))
+    }
+    val heroBorder = when {
+        signalStyle && signalOnDark -> Color.White.copy(alpha = 0.08f)
+        signalStyle -> semantic.cardBorder(dark)
+        dark -> Color.White.copy(alpha = 0.10f)
+        else -> Color.White.copy(alpha = 0.72f)
+    }
+    val heroAccent = if (signalStyle && (signalOnDark || dark)) {
+        Color(0xFFD9F36A)
+    } else {
+        semantic.sage
+    }
+    val heroBlue = if (signalStyle) Color(0xFFB7D8F0) else semantic.blue
+    val detailColor = if (signalStyle && signalOnDark) {
+        if (connection.status == VpnStatus.ERROR) Color(0xFFFFC4B2) else Color.White.copy(alpha = 0.62f)
+    } else if (connection.status == VpnStatus.ERROR) {
+        semantic.rose
+    } else {
+        semantic.muted
+    }
+    val powerIconTint = if (!signalStyle) {
+        Color.White
+    } else {
+        when {
+            connecting -> Color.White
+            connected -> Color(0xFF16290D)
+            dark -> Color(0xFF16290D)
+            else -> Color(0xFFD9F36A)
         }
     }
 
@@ -329,12 +377,10 @@ private fun ConnectionHero(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(31.dp))
-            .background(
-                Brush.linearGradient(listOf(semantic.heroStart, semantic.heroEnd)),
-            )
+            .background(heroBrush)
             .border(
                 1.dp,
-                if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.72f),
+                heroBorder,
                 RoundedCornerShape(31.dp),
             ),
     ) {
@@ -364,11 +410,24 @@ private fun ConnectionHero(
                         }
                         .clip(CircleShape)
                         .background(
-                            if (dark) semantic.sage.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.20f),
+                            if (signalStyle) {
+                                Color.White.copy(alpha = if (signalOnDark) 0.05f else 0.22f)
+                            } else if (dark) {
+                                semantic.sage.copy(alpha = 0.10f)
+                            } else {
+                                Color.White.copy(alpha = 0.20f)
+                            },
                         )
                         .border(
                             1.dp,
-                            semantic.sage.copy(alpha = if (dark) 0.24f else 0.15f),
+                            heroAccent.copy(
+                                alpha = when {
+                                    signalStyle && signalOnDark -> 0.24f
+                                    signalStyle -> 0.18f
+                                    dark -> 0.24f
+                                    else -> 0.15f
+                                },
+                            ),
                             CircleShape,
                         ),
                 )
@@ -377,21 +436,27 @@ private fun ConnectionHero(
                         .size(132.dp)
                         .clip(CircleShape)
                         .background(
-                            if (dark) semantic.sage.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.28f),
+                            if (signalStyle) {
+                                Color.White.copy(alpha = if (signalOnDark) 0.07f else 0.30f)
+                            } else if (dark) {
+                                semantic.sage.copy(alpha = 0.14f)
+                            } else {
+                                Color.White.copy(alpha = 0.28f)
+                            },
                         )
-                        .border(1.dp, semantic.sage.copy(alpha = 0.13f), CircleShape),
+                        .border(1.dp, heroAccent.copy(alpha = 0.14f), CircleShape),
                 )
                 OrbitArc(
                     modifier = Modifier.size(162.dp),
                     rotation = orbitRotation,
                     opacity = orbitAlpha,
-                    blue = semantic.blue,
-                    sage = semantic.sage,
+                    blue = heroBlue,
+                    sage = heroAccent,
                 )
                 if (connecting) {
                     ConnectingRipples(
                         progress = rippleProgress,
-                        color = semantic.sage,
+                        color = heroAccent,
                         modifier = Modifier.size(172.dp),
                     )
                 }
@@ -418,15 +483,15 @@ private fun ConnectionHero(
                         modifier = Modifier.matchParentSize(),
                     )
                     Icon(
-                        painterResource(
+                        painterResource(appIconRes(
                             if (connecting) R.drawable.ic_power_connecting else R.drawable.ic_power,
-                        ),
+                        )),
                         contentDescription = when {
                             connected -> "断开连接"
                             connecting -> "正在连接，点击断开"
                             else -> "连接"
                         },
-                        tint = Color.White,
+                        tint = powerIconTint,
                         modifier = Modifier
                             .size(34.dp)
                             .graphicsLayer {
@@ -451,7 +516,7 @@ private fun ConnectionHero(
                     fontSize = if (connected) 12.sp else 11.sp,
                     letterSpacing = 0.sp,
                 ),
-                color = if (connection.status == VpnStatus.ERROR) semantic.rose else semantic.muted,
+                color = detailColor,
                 textAlign = TextAlign.Center,
             )
         }
@@ -695,7 +760,7 @@ private fun TrafficValueCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        painterResource(iconRes),
+                        painterResource(appIconRes(iconRes)),
                         contentDescription = null,
                         tint = tint,
                         modifier = Modifier
@@ -775,7 +840,7 @@ internal fun RegionBadge(name: String, size: androidx.compose.ui.unit.Dp = 38.dp
     ) {
         when {
             flagRes != null -> Image(
-                painterResource(flagRes),
+                painterResource(appIconRes(flagRes)),
                 contentDescription = null,
                 modifier = Modifier.size(size),
                 contentScale = ContentScale.Crop,

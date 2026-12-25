@@ -355,9 +355,9 @@ private fun ProxyGroupHeader(
                         maxLines = 1,
                     )
                     Icon(
-                        painterResource(
+                        painterResource(appIconRes(
                             if (expanded) R.drawable.ic_arrow_up else R.drawable.ic_arrow_down,
-                        ),
+                        )),
                         contentDescription = if (expanded) "收起策略组" else "展开策略组",
                         modifier = Modifier.size(14.dp),
                         tint = if (expanded) {
@@ -395,7 +395,7 @@ private fun ProxyGroupIcon(
 @Composable
 private fun ProxyGroupFallbackIcon(modifier: Modifier = Modifier) {
     Icon(
-        painterResource(R.drawable.ic_page_routing),
+        painterResource(appIconRes(R.drawable.ic_page_routing)),
         contentDescription = null,
         modifier = modifier.padding(6.dp),
         tint = MaterialTheme.colorScheme.primary,
@@ -501,7 +501,7 @@ private fun ProxyOptionCard(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                painterResource(R.drawable.ic_check),
+                                painterResource(appIconRes(R.drawable.ic_check)),
                                 contentDescription = "当前选择",
                                 modifier = Modifier.size(11.dp),
                                 tint = MaterialTheme.colorScheme.primary,

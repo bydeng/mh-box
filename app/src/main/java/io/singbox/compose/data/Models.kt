@@ -127,6 +127,12 @@ enum class ThemeMode {
     DARK,
 }
 
+/** 界面主题风格。CLASSIC 为原有 Morandi；SIGNAL_DESK 为新增的「信号台」主题。 */
+enum class AppThemeStyle(val label: String) {
+    CLASSIC("原版"),
+    SIGNAL_DESK("信号台"),
+}
+
 enum class NodeSortOrder(val label: String) {
     LATENCY("延迟"),
     REGION("地区"),
@@ -365,6 +371,7 @@ data class DnsOverrideSettings(
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeStyle: AppThemeStyle = AppThemeStyle.CLASSIC,
     val quickTileRequested: Boolean = false,
     val allowLan: Boolean = false,
     val proxyPort: Int = AppNetworking.DEFAULT_MIXED_PROXY_PORT,

@@ -69,6 +69,7 @@ import io.singbox.compose.R
 import io.singbox.compose.core.VpnConnectionState
 import io.singbox.compose.core.VpnStatus
 import io.singbox.compose.data.AppProxyMode
+import io.singbox.compose.data.AppThemeStyle
 import io.singbox.compose.data.CustomRouteRule
 import io.singbox.compose.data.NodeSortOrder
 import io.singbox.compose.data.ProxyProfile
@@ -301,6 +302,7 @@ fun SingBoxApp(
                         AppTab.SETTINGS -> SettingsScreen(
                             snapshot = snapshot,
                             onTheme = actions.onTheme,
+                            onThemeStyle = actions.onThemeStyle,
                             onAppProxy = actions.onAppProxy,
                             onConfirmAppListAccess = actions.onConfirmAppListAccess,
                             onBlockedWifi = actions.onBlockedWifi,
@@ -420,6 +422,8 @@ private fun BottomBar(
     selected: AppTab,
     onSelect: (AppTab) -> Unit,
 ) {
+    val signalStyle = LocalAppThemeStyle.current == AppThemeStyle.SIGNAL_DESK
+    val dark = LocalIsDarkTheme.current
     val activeOutline = AppSemanticColors.sage
     Box(
         modifier = Modifier
@@ -435,15 +439,23 @@ private fun BottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = AppControlSizes.BottomBarMinHeight),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+            color = if (signalStyle) {
+                if (dark) Color(0xFF13241E) else Color(0xFF0D1F1A)
+            } else {
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
+            },
             shape = RoundedCornerShape(AppRadii.BottomBar),
             shadowElevation = 12.dp,
             tonalElevation = 0.dp,
             border = BorderStroke(
                 AppDimens.BorderWidth,
-                AppSemanticColors.line.copy(
-                    alpha = if (LocalIsDarkTheme.current) 0.75f else 0.45f,
-                ),
+                if (signalStyle) {
+                    Color.White.copy(alpha = 0.08f)
+                } else {
+                    AppSemanticColors.line.copy(
+                        alpha = if (dark) 0.75f else 0.45f,
+                    )
+                },
             ),
         ) {
             Row(
@@ -454,15 +466,20 @@ private fun BottomBar(
                 AppTab.entries.forEach { tab ->
                     val active = tab == selected
                     val container by animateColorAsState(
-                        if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        if (active) {
+                            if (signalStyle) Color(0xFFD9F36A) else MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            Color.Transparent
+                        },
                         animationSpec = tween(220),
                         label = "bottom nav selection",
                     )
                     val labelColor by animateColorAsState(
-                        if (active) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            AppSemanticColors.subtle
+                        when {
+                            active && signalStyle -> Color(0xFF13260F)
+                            active -> MaterialTheme.colorScheme.onPrimaryContainer
+                            signalStyle -> Color.White.copy(alpha = 0.62f)
+                            else -> AppSemanticColors.subtle
                         },
                         animationSpec = tween(220),
                         label = "bottom nav label color",
@@ -474,7 +491,7 @@ private fun BottomBar(
                             .clip(RoundedCornerShape(AppRadii.BottomBarItem))
                             .background(container)
                             .then(
-                                if (active) {
+                                if (active && !signalStyle) {
                                     Modifier.drawBehind {
                                         drawRoundRect(
                                             color = activeOutline.copy(alpha = 0.14f),
@@ -495,7 +512,7 @@ private fun BottomBar(
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Icon(
-                            painterResource(tab.iconRes),
+                            painterResource(appIconRes(tab.iconRes)),
                             contentDescription = tab.label,
                             tint = labelColor,
                             modifier = Modifier

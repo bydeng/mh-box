@@ -1,6 +1,7 @@
 package io.singbox.compose.ui
 
 import io.singbox.compose.data.AppProxyMode
+import io.singbox.compose.data.AppThemeStyle
 import io.singbox.compose.data.DnsOverrideSettings
 import io.singbox.compose.data.MihomoProfileDraft
 import io.singbox.compose.data.MihomoProfileSummary
@@ -35,6 +36,7 @@ data class AppUiActions(
     val onClearCache: () -> Unit,
     val onCloseAllConnections: () -> Unit,
     val onTheme: (ThemeMode) -> Unit,
+    val onThemeStyle: (AppThemeStyle) -> Unit = {},
     val onRestartConnection: () -> Unit,
     val onStopConnection: () -> Unit,
 )

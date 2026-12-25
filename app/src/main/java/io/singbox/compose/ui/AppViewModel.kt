@@ -303,6 +303,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         updateSettings { it.copy(themeMode = themeMode) }
     }
 
+    fun updateThemeStyle(themeStyle: io.singbox.compose.data.AppThemeStyle) {
+        updateSettings { it.copy(themeStyle = themeStyle) }
+    }
+
     fun markQuickTileRequested() {
         updateSettings { it.copy(quickTileRequested = true) }
     }

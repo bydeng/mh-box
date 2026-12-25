@@ -176,7 +176,7 @@ fun UnlockTestScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                painterResource(R.drawable.ic_globe),
+                                painterResource(appIconRes(R.drawable.ic_globe)),
                                 contentDescription = null,
                                 modifier = Modifier.size(17.dp),
                                 tint = semantic.sand,
@@ -267,7 +267,7 @@ private fun UnlockServiceCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Image(
-                        painter = painterResource(unlockServiceIcon(service)),
+                        painter = painterResource(appIconRes(unlockServiceIcon(service))),
                         contentDescription = null,
                         modifier = Modifier
                             .size(26.dp)
@@ -296,7 +296,7 @@ private fun UnlockServiceCard(
                             )
                         } else {
                             Icon(
-                                painterResource(R.drawable.ic_restart),
+                                painterResource(appIconRes(R.drawable.ic_restart)),
                                 contentDescription = "测试 ${service.displayName}",
                                 modifier = Modifier.size(18.dp),
                                 tint = if (canTest) {
@@ -413,7 +413,7 @@ private fun UnlockStatusChip(
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Icon(
-                painterResource(iconRes),
+                painterResource(appIconRes(iconRes)),
                 contentDescription = null,
                 modifier = Modifier.size(11.dp),
                 tint = tone,

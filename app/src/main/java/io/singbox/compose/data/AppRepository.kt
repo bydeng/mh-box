@@ -91,6 +91,10 @@ class AppRepository(private val context: Context) {
                 preferences.getString(KEY_THEME, ThemeMode.SYSTEM.name),
                 ThemeMode.SYSTEM,
             ),
+            themeStyle = enumValue(
+                preferences.getString(KEY_THEME_STYLE, AppThemeStyle.CLASSIC.name),
+                AppThemeStyle.CLASSIC,
+            ),
             quickTileRequested = preferences.getBoolean(KEY_QUICK_TILE_REQUESTED, false),
             allowLan = preferences.getBoolean(KEY_ALLOW_LAN, false),
             proxyPort = preferences.getInt(KEY_PROXY_PORT, AppNetworking.DEFAULT_MIXED_PROXY_PORT)
@@ -368,6 +372,7 @@ class AppRepository(private val context: Context) {
     fun saveSettings(settings: AppSettings) {
         preferences.edit()
             .putString(KEY_THEME, settings.themeMode.name)
+            .putString(KEY_THEME_STYLE, settings.themeStyle.name)
             .putBoolean(KEY_QUICK_TILE_REQUESTED, settings.quickTileRequested)
             .putBoolean(KEY_ALLOW_LAN, settings.allowLan)
             .putInt(KEY_PROXY_PORT, settings.proxyPort)
@@ -768,6 +773,7 @@ class AppRepository(private val context: Context) {
         const val KEY_MIHOMO_PROFILES = "mihomo_profiles"
         const val KEY_SELECTED_MIHOMO_PROFILE = "selected_mihomo_profile"
         const val KEY_THEME = "theme"
+        const val KEY_THEME_STYLE = "theme_style"
         const val KEY_QUICK_TILE_REQUESTED = "quick_tile_requested"
         const val KEY_ALLOW_LAN = "allow_lan"
         const val KEY_PROXY_PORT = "proxy_port"
