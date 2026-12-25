@@ -50,6 +50,27 @@ fun ExternalMihomoProfilesList(
         if (openImportRequest > 0) showDialog = true
     }
 
+    if (LocalAppThemeStyle.current == io.singbox.compose.data.AppThemeStyle.SIGNAL_DESK) {
+        SignalMihomoProfilesList(
+            snapshot = snapshot,
+            message = message,
+            busyId = busyId,
+            onImport = { showDialog = true },
+            onEnable = { id -> actions.onSelectMihomoProfile(id) },
+            onEdit = { profile -> editingProfile = profile },
+            onUpdate = { profile ->
+                busyId = profile.id
+                message = ""
+                scope.launch {
+                    runCatching { actions.onUpdateMihomoProfile(profile.id) }
+                        .onSuccess { message = "已更新 ${it.name}" }
+                        .onFailure { message = it.message ?: "更新失败" }
+                    busyId = null
+                }
+            },
+            onDelete = { profile -> actions.onDeleteMihomoProfile(profile.id) },
+        )
+    } else {
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -166,6 +187,7 @@ fun ExternalMihomoProfilesList(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
     }
 
     if (showDialog) {

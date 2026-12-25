@@ -407,6 +407,15 @@ internal fun ConfigurationManagerScreen(
     onBack: () -> Unit,
     openImportRequest: Int,
 ) {
+    if (LocalAppThemeStyle.current == io.singbox.compose.data.AppThemeStyle.SIGNAL_DESK) {
+        SignalConfigurationManagerScreen(
+            snapshot = snapshot,
+            actions = actions,
+            onBack = onBack,
+            openImportRequest = openImportRequest,
+        )
+        return
+    }
     var importRequest by remember { mutableLongStateOf(openImportRequest.toLong()) }
     var showProviderOverride by remember { mutableStateOf(false) }
     Column(

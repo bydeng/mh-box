@@ -118,6 +118,7 @@ fun SingBoxApp(
     val scope = rememberCoroutineScope()
     val semantic = AppSemanticColors
     val context = LocalContext.current
+    val signalStyle = LocalAppThemeStyle.current == AppThemeStyle.SIGNAL_DESK
 
     LaunchedEffect(snapshot.dataRecoveryMessage) {
         snapshot.dataRecoveryMessage?.takeIf(String::isNotBlank)?.let { message ->
@@ -166,17 +167,27 @@ fun SingBoxApp(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(
-                        semantic.sage.copy(alpha = 0.10f),
-                        Color.Transparent,
-                    ),
-                    radius = 1100f,
-                ),
-            )
-            .background(MaterialTheme.colorScheme.background),
+            .then(
+                if (signalStyle) {
+                    Modifier.background(MaterialTheme.colorScheme.background)
+                } else {
+                    Modifier
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    semantic.sage.copy(alpha = 0.10f),
+                                    Color.Transparent,
+                                ),
+                                radius = 1100f,
+                            ),
+                        )
+                        .background(MaterialTheme.colorScheme.background)
+                },
+            ),
     ) {
+        if (signalStyle) {
+            SignalGridBackdrop(modifier = Modifier.matchParentSize())
+        }
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
@@ -430,7 +441,7 @@ private fun BottomBar(
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(
-                horizontal = AppSpacing.BottomBarHorizontal,
+                horizontal = if (signalStyle) 14.dp else AppSpacing.BottomBarHorizontal,
                 vertical = AppSpacing.BottomBarVertical,
             ),
         contentAlignment = Alignment.Center,
@@ -438,19 +449,19 @@ private fun BottomBar(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = AppControlSizes.BottomBarMinHeight),
+                .heightIn(min = if (signalStyle) 62.dp else AppControlSizes.BottomBarMinHeight),
             color = if (signalStyle) {
                 if (dark) Color(0xFF13241E) else Color(0xFF0D1F1A)
             } else {
                 MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
             },
-            shape = RoundedCornerShape(AppRadii.BottomBar),
+            shape = RoundedCornerShape(if (signalStyle) 24.dp else AppRadii.BottomBar),
             shadowElevation = 12.dp,
             tonalElevation = 0.dp,
             border = BorderStroke(
                 AppDimens.BorderWidth,
                 if (signalStyle) {
-                    Color.White.copy(alpha = 0.08f)
+                    Color.White.copy(alpha = 0.06f)
                 } else {
                     AppSemanticColors.line.copy(
                         alpha = if (dark) 0.75f else 0.45f,
@@ -461,7 +472,7 @@ private fun BottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(AppSpacing.BottomBarInset),
+                    .padding(if (signalStyle) 6.dp else AppSpacing.BottomBarInset),
             ) {
                 AppTab.entries.forEach { tab ->
                     val active = tab == selected
@@ -487,8 +498,8 @@ private fun BottomBar(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = AppControlSizes.BottomBarItemMinHeight)
-                            .clip(RoundedCornerShape(AppRadii.BottomBarItem))
+                            .heightIn(min = if (signalStyle) 50.dp else AppControlSizes.BottomBarItemMinHeight)
+                            .clip(RoundedCornerShape(if (signalStyle) 19.dp else AppRadii.BottomBarItem))
                             .background(container)
                             .then(
                                 if (active && !signalStyle) {
@@ -507,7 +518,7 @@ private fun BottomBar(
                                 },
                             )
                             .clickable { onSelect(tab) }
-                            .padding(vertical = AppSpacing.BottomBarItemVertical),
+                            .padding(vertical = if (signalStyle) 5.dp else AppSpacing.BottomBarItemVertical),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -516,7 +527,7 @@ private fun BottomBar(
                             contentDescription = tab.label,
                             tint = labelColor,
                             modifier = Modifier
-                                .size(21.dp)
+                                .size(if (signalStyle) 19.dp else 21.dp)
                                 .alpha(if (active) 1f else 0.82f),
                         )
                         Spacer(Modifier.size(3.dp))

@@ -178,6 +178,37 @@ fun SettingsScreen(
         }
     }
 
+    if (LocalAppThemeStyle.current == AppThemeStyle.SIGNAL_DESK) {
+        SignalSettingsContent(
+            snapshot = snapshot,
+            appVersion = appVersion,
+            onTheme = onTheme,
+            onThemeStyle = onThemeStyle,
+            onOpenRuntime = { showRuntime = true },
+            onOpenProxyPort = { showProxyPort = true },
+            onOpenTun = { showTun = true },
+            onIpv6 = onIpv6,
+            onAllowLan = onAllowLan,
+            onOpenLanWarning = { showLanWarning = true },
+            onOpenApps = {
+                if (snapshot.settings.appListAccessConfirmed &&
+                    (!requiresVendorInstalledAppsPermission() ||
+                        hasInstalledAppsPermission(context))
+                ) {
+                    showApps = true
+                } else {
+                    appListPermissionDenied = false
+                    requestAppListAccess()
+                }
+            },
+            onOpenWifi = { showWifi = true },
+            onOpenDns = { showDns = true },
+            onOpenClearCache = { showClearCache = true },
+            onOpenUpdate = { showUpdate = true },
+            onOpenAbout = { showAbout = true },
+            modifier = modifier,
+        )
+    } else {
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
@@ -384,6 +415,7 @@ fun SettingsScreen(
         ThemeStyleSelector(snapshot.settings.themeStyle, onThemeStyle)
         Spacer(Modifier.height(8.dp))
         ThemeSelector(snapshot.settings.themeMode, onTheme)
+    }
     }
 
     if (showApps) {
@@ -2366,7 +2398,7 @@ private fun drawableToImageBitmap(drawable: android.graphics.drawable.Drawable):
     return bitmap.asImageBitmap()
 }
 
-private fun appProxySummary(snapshot: UiSnapshot): String {
+internal fun appProxySummary(snapshot: UiSnapshot): String {
     val mode = when (snapshot.settings.appProxyMode) {
         AppProxyMode.ALL -> "全部应用"
         AppProxyMode.INCLUDE -> "白名单"
@@ -2577,7 +2609,7 @@ private fun <T> ChoiceDialog(
     }
 }
 
-private fun dnsCompactSummary(snapshot: UiSnapshot): String {
+internal fun dnsCompactSummary(snapshot: UiSnapshot): String {
     val direct = when {
         snapshot.settings.directDns.contains("223.5.5.5") -> "AliDNS"
         snapshot.settings.directDns.equals("local", ignoreCase = true) -> "local"
@@ -2591,4 +2623,4 @@ private fun dnsCompactSummary(snapshot: UiSnapshot): String {
     return "$direct · $remote"
 }
 
-private fun coreVersion(): String = BuildConfig.CORE_VERSION
+internal fun coreVersion(): String = BuildConfig.CORE_VERSION

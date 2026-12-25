@@ -73,7 +73,7 @@ import io.singbox.compose.data.UiSnapshot
 import kotlinx.coroutines.delay
 
 @Composable
-private fun rememberLoop(
+internal fun rememberLoop(
     active: Boolean,
     initial: Float,
     target: Float,
@@ -108,6 +108,19 @@ fun HomeScreen(
     onOpenRules: () -> Unit,
     onRestartConnection: () -> Unit,
 ) {
+    if (LocalAppThemeStyle.current == AppThemeStyle.SIGNAL_DESK) {
+        SignalHomeScreen(
+            snapshot = snapshot,
+            connection = connection,
+            onToggleConnection = onToggleConnection,
+            onImportConfig = onImportConfig,
+            onOpenConfig = onOpenConfig,
+            onOpenUnlockTest = onOpenUnlockTest,
+            onOpenRules = onOpenRules,
+            onRestartConnection = onRestartConnection,
+        )
+        return
+    }
     val externalSelected = snapshot.selectedMihomoProfile
     val legacySelected = snapshot.selectedProfile
     val selectedName = externalSelected?.name
@@ -826,13 +839,13 @@ internal fun CompactDivider() {
 }
 
 @Composable
-internal fun RegionBadge(name: String, size: androidx.compose.ui.unit.Dp = 38.dp, corner: androidx.compose.ui.unit.Dp = 13.dp, fontSize: androidx.compose.ui.unit.TextUnit = 14.sp) {
+internal fun RegionBadge(name: String, size: androidx.compose.ui.unit.Dp = 38.dp, corner: androidx.compose.ui.unit.Dp = 13.dp, fontSize: androidx.compose.ui.unit.TextUnit = 14.sp, modifier: Modifier = Modifier) {
     val region = RegionCatalog.resolve(name)
     val flagRes = regionFlagResource(region?.code)
     val flag = regionFlag(name)
     val shape = RoundedCornerShape(corner)
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(size)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant),

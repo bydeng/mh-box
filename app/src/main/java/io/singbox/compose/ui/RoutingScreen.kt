@@ -80,6 +80,15 @@ fun RoutingScreen(
     onTestGroup: (group: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (LocalAppThemeStyle.current == io.singbox.compose.data.AppThemeStyle.SIGNAL_DESK) {
+        SignalRoutingScreen(
+            snapshot = snapshot,
+            onSelectProxy = onSelectProxy,
+            onTestGroup = onTestGroup,
+            modifier = modifier,
+        )
+        return
+    }
     val groupsState by ProxyGroupsBus.state.collectAsStateWithLifecycle()
     val connection by ConnectionStateBus.state.collectAsStateWithLifecycle()
     var expandedGroupName by rememberSaveable { mutableStateOf<String?>(null) }

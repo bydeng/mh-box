@@ -85,6 +85,19 @@ fun RulesScreen(
         }
     }
 
+    if (LocalAppThemeStyle.current == io.singbox.compose.data.AppThemeStyle.SIGNAL_DESK) {
+        SignalRulesBody(
+            query = query,
+            onQueryChange = { query = it },
+            info = info,
+            filtered = filtered,
+            connected = connected,
+            onBack = onBack,
+            onRefresh = { ServiceController.refreshRules(context) },
+        )
+        return
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 26.dp),

@@ -117,6 +117,20 @@ fun UnlockTestScreen(
         }
     }
 
+    if (LocalAppThemeStyle.current == io.singbox.compose.data.AppThemeStyle.SIGNAL_DESK) {
+        SignalUnlockTestBody(
+            connection = connection,
+            services = services,
+            results = results,
+            testing = testing,
+            testingAll = testingAll,
+            onTestOne = { checkOne(it) },
+            onTestAll = { checkAll() },
+            onBack = onBack,
+        )
+        return
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 28.dp),
@@ -355,7 +369,7 @@ private fun UnlockServiceCard(
 }
 
 @DrawableRes
-private fun unlockServiceIcon(service: UnlockService): Int = when (service) {
+internal fun unlockServiceIcon(service: UnlockService): Int = when (service) {
     UnlockService.BILIBILI_MAINLAND,
     UnlockService.BILIBILI_HK_MC_TW -> R.drawable.ic_service_bilibili
     UnlockService.CHATGPT_WEB -> R.drawable.ic_service_chatgpt

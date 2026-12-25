@@ -73,6 +73,15 @@ fun ConnectionsScreen(
     customRules: List<CustomRouteRule> = emptyList(),
     onDisconnectAll: () -> Unit,
 ) {
+    if (LocalAppThemeStyle.current == io.singbox.compose.data.AppThemeStyle.SIGNAL_DESK) {
+        SignalConnectionsScreen(
+            connection = connection,
+            modifier = modifier,
+            customRules = customRules,
+            onDisconnectAll = onDisconnectAll,
+        )
+        return
+    }
     val snapshot by ConnectionsBus.state.collectAsStateWithLifecycle()
     val active = snapshot.activeConnections
     val closed = snapshot.closedConnections
@@ -484,7 +493,7 @@ private fun VirtualizedConnectionRow(
 }
 
 @Composable
-private fun ConnectionDetailDialog(
+internal fun ConnectionDetailDialog(
     connection: ConnectionInfo,
     customRuleNames: Map<String, String>,
     onDismiss: () -> Unit,
@@ -728,7 +737,7 @@ private fun ConnectionEmptyCard(
     }
 }
 
-private enum class RuleTone {
+internal enum class RuleTone {
     BLUE,
     SAND,
     SAGE,
@@ -971,7 +980,7 @@ private fun ConnectionProtocolPill(
     }
 }
 
-private fun connectionRuleTone(name: String): RuleTone = when {
+internal fun connectionRuleTone(name: String): RuleTone = when {
     name.contains("YouTube", ignoreCase = true) ||
         name.contains("Microsoft", ignoreCase = true) ||
         name.contains("OneDrive", ignoreCase = true) ||
