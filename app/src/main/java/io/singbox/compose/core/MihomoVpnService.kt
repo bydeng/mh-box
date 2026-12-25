@@ -620,30 +620,32 @@ class MihomoVpnService : VpnService() {
 
     private suspend fun restoreProxySelections(profileId: String?) {
         val selections = profileId?.let(repository::loadNodeSelections).orEmpty()
-        if (selections.isEmpty()) return
-        var pending = selections.entries.toList()
-        repeat(3) { attempt ->
-            if (pending.isEmpty()) return
-            pending = pending.filter { (group, proxy) ->
-                try {
-                    val encodedGroup = URLEncoder.encode(group, StandardCharsets.UTF_8.name())
-                        .replace("+", "%20")
-                    controllerRequest(
-                        method = "PUT",
-                        path = "/proxies/$encodedGroup",
-                        body = JSONObject().put("name", proxy).toString(),
-                    )
-                    false
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Throwable) {
-                    if (attempt == 2) {
-                        Log.w(TAG, "Restore proxy selection failed for group ${group.take(24)}")
+        if (selections.isNotEmpty()) {
+            var pending = selections.entries.toList()
+            repeat(3) { attempt ->
+                if (pending.isNotEmpty()) {
+                    pending = pending.filter { (group, proxy) ->
+                        try {
+                            val encodedGroup = URLEncoder.encode(group, StandardCharsets.UTF_8.name())
+                                .replace("+", "%20")
+                            controllerRequest(
+                                method = "PUT",
+                                path = "/proxies/$encodedGroup",
+                                body = JSONObject().put("name", proxy).toString(),
+                            )
+                            false
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Throwable) {
+                            if (attempt == 2) {
+                                Log.w(TAG, "Restore proxy selection failed for group ${group.take(24)}")
+                            }
+                            true
+                        }
                     }
-                    true
+                    if (pending.isNotEmpty()) delay(150L * (attempt + 1))
                 }
             }
-            if (pending.isNotEmpty()) delay(150L * (attempt + 1))
         }
         runCatching { refreshProxyGroups() }
     }

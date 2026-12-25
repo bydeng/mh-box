@@ -139,9 +139,10 @@ fun SingBoxApp(
         tab = target
     }
 
-    DisposableEffect(tab) {
+    DisposableEffect(tab, showConfigManager) {
         val consumer = when (tab) {
-            AppTab.HOME -> ControllerConsumer.TRAFFIC
+            AppTab.HOME ->
+                if (showConfigManager) ControllerConsumer.PROXY_GROUPS else ControllerConsumer.TRAFFIC
             AppTab.CONNECTIONS -> ControllerConsumer.CONNECTIONS
             AppTab.ROUTING -> ControllerConsumer.PROXY_GROUPS
             AppTab.SETTINGS -> null
