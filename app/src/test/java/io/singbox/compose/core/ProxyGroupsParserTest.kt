@@ -123,4 +123,39 @@ class ProxyGroupsParserTest {
         assertEquals(1, groups.size)
         assertEquals(null, groups.single().icon)
     }
+
+    @Test
+    fun countProxyNodesExcludesGroupsAndBuiltinTargets() {
+        val snapshot = JSONObject(
+            """
+            {
+              "proxies": {
+                "节点选择": {
+                  "type": "Selector",
+                  "now": "香港节点",
+                  "all": ["香港节点", "手动切换", "DIRECT"]
+                },
+                "香港节点": {
+                  "type": "Selector",
+                  "now": "香港 01",
+                  "all": ["香港 01", "香港 02"]
+                },
+                "手动切换": {
+                  "type": "Selector",
+                  "now": "香港 01",
+                  "all": ["香港 01", "香港 02", "日本 01", "REJECT"]
+                },
+                "香港 01": {"type": "Vless", "alive": true},
+                "香港 02": {"type": "Trojan", "alive": true},
+                "日本 01": {"type": "Vmess", "alive": true},
+                "DIRECT": {"type": "Direct", "alive": true},
+                "REJECT": {"type": "Reject", "alive": true}
+              }
+            }
+            """.trimIndent(),
+        )
+        val groups = ProxyGroupsParser.parse(snapshot)
+        assertEquals(3, groups.size)
+        assertEquals(3, countProxyNodes(groups))
+    }
 }

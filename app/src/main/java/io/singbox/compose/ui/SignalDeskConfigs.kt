@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.singbox.compose.R
 import io.singbox.compose.core.ClashInfoBus
 import io.singbox.compose.core.ProxyGroupsBus
+import io.singbox.compose.core.countProxyNodes
 import io.singbox.compose.data.MihomoProfileSummary
 import io.singbox.compose.data.UiSnapshot
 import java.time.Instant
@@ -126,13 +127,7 @@ internal fun SignalMihomoProfilesList(
     val others = profiles.filter { it.id != active?.id }
     val groupCount = groupsState.groups.size.takeIf { it > 0 }
     val nodeCount = remember(groupsState.groups) {
-        groupsState.groups
-            .asSequence()
-            .flatMap { it.options.asSequence() }
-            .map { it.name }
-            .distinct()
-            .count()
-            .takeIf { it > 0 }
+        countProxyNodes(groupsState.groups).takeIf { it > 0 }
     }
     val ruleCount = clashInfo.rulesCount?.takeIf { it > 0 }
 

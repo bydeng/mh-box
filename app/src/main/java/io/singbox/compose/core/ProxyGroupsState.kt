@@ -194,6 +194,24 @@ internal object ProxyGroupsParser {
     }
 }
 
+private val BUILTIN_PROXY_NAMES = setOf("DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE")
+private val LOGICAL_PROXY_TYPES = setOf("direct", "reject", "rejectdrop", "pass", "compatible")
+
+internal fun countProxyNodes(groups: List<ProxyGroupState>): Int {
+    if (groups.isEmpty()) return 0
+    val groupNames = groups.mapTo(HashSet()) { it.name }
+    return groups.asSequence()
+        .flatMap { it.options.asSequence() }
+        .filter { option ->
+            option.name !in groupNames &&
+                option.type.lowercase() !in LOGICAL_PROXY_TYPES &&
+                option.name.uppercase() !in BUILTIN_PROXY_NAMES
+        }
+        .map { it.name }
+        .distinct()
+        .count()
+}
+
 private val IPV4_LITERAL = Regex("""^(\d{1,3})(\.\d{1,3}){3}$""")
 
 /**
