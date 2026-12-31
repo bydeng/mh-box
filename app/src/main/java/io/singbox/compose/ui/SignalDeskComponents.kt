@@ -697,8 +697,9 @@ internal fun SignalThemeStyleSeg(
 ) {
     val p = signalPalette()
     val options = listOf(
-        Triple(AppThemeStyle.CLASSIC, "原版 Morandi", R.drawable.ic_theme_auto),
+        Triple(AppThemeStyle.CLASSIC, "原版", R.drawable.ic_theme_auto),
         Triple(AppThemeStyle.SIGNAL_DESK, "信号台", R.drawable.ic_nav_routing),
+        Triple(AppThemeStyle.OBSIDIAN_GLASS, "极夜琉璃", R.drawable.ic_theme_dark),
     )
     Surface(
         modifier = modifier.fillMaxWidth(),

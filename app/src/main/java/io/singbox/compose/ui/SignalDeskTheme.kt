@@ -37,13 +37,21 @@ fun MhxAppTheme(
     themeStyle: AppThemeStyle = AppThemeStyle.CLASSIC,
     content: @Composable () -> Unit,
 ) {
-    if (themeStyle == AppThemeStyle.SIGNAL_DESK) {
-        CompositionLocalProvider(LocalAppThemeStyle provides AppThemeStyle.SIGNAL_DESK) {
-            SignalDeskTheme(themeMode, content)
+    when (themeStyle) {
+        AppThemeStyle.SIGNAL_DESK -> {
+            CompositionLocalProvider(LocalAppThemeStyle provides AppThemeStyle.SIGNAL_DESK) {
+                SignalDeskTheme(themeMode, content)
+            }
         }
-    } else {
-        CompositionLocalProvider(LocalAppThemeStyle provides AppThemeStyle.CLASSIC) {
-            MorandiTheme(themeMode, content)
+        AppThemeStyle.OBSIDIAN_GLASS -> {
+            CompositionLocalProvider(LocalAppThemeStyle provides AppThemeStyle.OBSIDIAN_GLASS) {
+                ObsidianGlassTheme(themeMode, content)
+            }
+        }
+        AppThemeStyle.CLASSIC -> {
+            CompositionLocalProvider(LocalAppThemeStyle provides AppThemeStyle.CLASSIC) {
+                MorandiTheme(themeMode, content)
+            }
         }
     }
 }

@@ -118,7 +118,9 @@ fun SingBoxApp(
     val scope = rememberCoroutineScope()
     val semantic = AppSemanticColors
     val context = LocalContext.current
-    val signalStyle = LocalAppThemeStyle.current == AppThemeStyle.SIGNAL_DESK
+    val themeStyle = LocalAppThemeStyle.current
+    val signalStyle = themeStyle == AppThemeStyle.SIGNAL_DESK
+    val obsidianStyle = themeStyle == AppThemeStyle.OBSIDIAN_GLASS
 
     LaunchedEffect(snapshot.dataRecoveryMessage) {
         snapshot.dataRecoveryMessage?.takeIf(String::isNotBlank)?.let { message ->
@@ -169,10 +171,9 @@ fun SingBoxApp(
         modifier = Modifier
             .fillMaxSize()
             .then(
-                if (signalStyle) {
-                    Modifier.background(MaterialTheme.colorScheme.background)
-                } else {
-                    Modifier
+                when {
+                    signalStyle || obsidianStyle -> Modifier.background(MaterialTheme.colorScheme.background)
+                    else -> Modifier
                         .background(
                             Brush.radialGradient(
                                 colors = listOf(
@@ -188,6 +189,8 @@ fun SingBoxApp(
     ) {
         if (signalStyle) {
             SignalGridBackdrop(modifier = Modifier.matchParentSize())
+        } else if (obsidianStyle) {
+            ObsidianGlassBackdrop(modifier = Modifier.matchParentSize())
         }
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -434,6 +437,14 @@ private fun BottomBar(
     selected: AppTab,
     onSelect: (AppTab) -> Unit,
 ) {
+    if (LocalAppThemeStyle.current == AppThemeStyle.OBSIDIAN_GLASS) {
+        ObsidianBottomNavBar(
+            labels = AppTab.entries.map { it.label to it.iconRes },
+            selectedIndex = selected.ordinal,
+            onSelectIndex = { index -> onSelect(AppTab.entries[index]) },
+        )
+        return
+    }
     val signalStyle = LocalAppThemeStyle.current == AppThemeStyle.SIGNAL_DESK
     val dark = LocalIsDarkTheme.current
     val activeOutline = AppSemanticColors.sage
