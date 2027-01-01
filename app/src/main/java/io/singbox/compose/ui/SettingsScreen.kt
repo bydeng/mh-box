@@ -238,6 +238,36 @@ fun SettingsScreen(
             onOpenAbout = { showAbout = true },
             modifier = modifier,
         )
+    } else if (LocalAppThemeStyle.current == AppThemeStyle.SKY_LAVENDER) {
+        SkyLavenderSettingsContent(
+            snapshot = snapshot,
+            appVersion = appVersion,
+            onTheme = onTheme,
+            onThemeStyle = onThemeStyle,
+            onOpenRuntime = { showRuntime = true },
+            onOpenProxyPort = { showProxyPort = true },
+            onOpenTun = { showTun = true },
+            onIpv6 = onIpv6,
+            onAllowLan = onAllowLan,
+            onOpenLanWarning = { showLanWarning = true },
+            onOpenApps = {
+                if (snapshot.settings.appListAccessConfirmed &&
+                    (!requiresVendorInstalledAppsPermission() ||
+                        hasInstalledAppsPermission(context))
+                ) {
+                    showApps = true
+                } else {
+                    appListPermissionDenied = false
+                    requestAppListAccess()
+                }
+            },
+            onOpenWifi = { showWifi = true },
+            onOpenDns = { showDns = true },
+            onOpenClearCache = { showClearCache = true },
+            onOpenUpdate = { showUpdate = true },
+            onOpenAbout = { showAbout = true },
+            modifier = modifier,
+        )
     } else {
     Column(
         modifier = modifier
@@ -699,6 +729,7 @@ private fun ThemeStyleSelector(selected: AppThemeStyle, onSelected: (AppThemeSty
         Triple(AppThemeStyle.CLASSIC, "原版", R.drawable.ic_theme_auto),
         Triple(AppThemeStyle.SIGNAL_DESK, "信号台", R.drawable.ic_nav_routing),
         Triple(AppThemeStyle.OBSIDIAN_GLASS, "极夜琉璃", R.drawable.ic_theme_dark),
+        Triple(AppThemeStyle.SKY_LAVENDER, "晴空", R.drawable.ic_theme_light),
     )
     val segmentShape = RoundedCornerShape(AppDimens.CardCorner)
     Surface(

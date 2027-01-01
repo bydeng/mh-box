@@ -127,11 +127,12 @@ enum class ThemeMode {
     DARK,
 }
 
-/** 界面主题风格。CLASSIC 为原有 Morandi；SIGNAL_DESK 为「信号台」；OBSIDIAN_GLASS 为「极夜琉璃」。 */
+/** 界面主题风格。CLASSIC 为原有 Morandi；SIGNAL_DESK 为「信号台」；OBSIDIAN_GLASS 为「极夜琉璃」；SKY_LAVENDER 为「晴空」。 */
 enum class AppThemeStyle(val label: String) {
     CLASSIC("原版"),
     SIGNAL_DESK("信号台"),
     OBSIDIAN_GLASS("极夜琉璃"),
+    SKY_LAVENDER("晴空"),
 }
 
 enum class NodeSortOrder(val label: String) {

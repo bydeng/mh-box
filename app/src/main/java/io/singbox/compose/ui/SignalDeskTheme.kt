@@ -48,6 +48,11 @@ fun MhxAppTheme(
                 ObsidianGlassTheme(themeMode, content)
             }
         }
+        AppThemeStyle.SKY_LAVENDER -> {
+            CompositionLocalProvider(LocalAppThemeStyle provides AppThemeStyle.SKY_LAVENDER) {
+                SkyLavenderTheme(themeMode, content)
+            }
+        }
         AppThemeStyle.CLASSIC -> {
             CompositionLocalProvider(LocalAppThemeStyle provides AppThemeStyle.CLASSIC) {
                 MorandiTheme(themeMode, content)

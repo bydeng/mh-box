@@ -134,6 +134,19 @@ fun HomeScreen(
         )
         return
     }
+    if (LocalAppThemeStyle.current == AppThemeStyle.SKY_LAVENDER) {
+        SkyLavenderHomeScreen(
+            snapshot = snapshot,
+            connection = connection,
+            onToggleConnection = onToggleConnection,
+            onImportConfig = onImportConfig,
+            onOpenConfig = onOpenConfig,
+            onOpenUnlockTest = onOpenUnlockTest,
+            onOpenRules = onOpenRules,
+            onRestartConnection = onRestartConnection,
+        )
+        return
+    }
     val externalSelected = snapshot.selectedMihomoProfile
     val legacySelected = snapshot.selectedProfile
     val selectedName = externalSelected?.name

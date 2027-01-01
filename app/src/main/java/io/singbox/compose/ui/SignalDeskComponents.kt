@@ -700,6 +700,7 @@ internal fun SignalThemeStyleSeg(
         Triple(AppThemeStyle.CLASSIC, "原版", R.drawable.ic_theme_auto),
         Triple(AppThemeStyle.SIGNAL_DESK, "信号台", R.drawable.ic_nav_routing),
         Triple(AppThemeStyle.OBSIDIAN_GLASS, "极夜琉璃", R.drawable.ic_theme_dark),
+        Triple(AppThemeStyle.SKY_LAVENDER, "晴空", R.drawable.ic_theme_light),
     )
     Surface(
         modifier = modifier.fillMaxWidth(),

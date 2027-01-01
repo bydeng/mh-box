@@ -98,6 +98,15 @@ fun RoutingScreen(
         )
         return
     }
+    if (LocalAppThemeStyle.current == io.singbox.compose.data.AppThemeStyle.SKY_LAVENDER) {
+        SkyLavenderRoutingScreen(
+            snapshot = snapshot,
+            onSelectProxy = onSelectProxy,
+            onTestGroup = onTestGroup,
+            modifier = modifier,
+        )
+        return
+    }
     val groupsState by ProxyGroupsBus.state.collectAsStateWithLifecycle()
     val connection by ConnectionStateBus.state.collectAsStateWithLifecycle()
     var expandedGroupName by rememberSaveable { mutableStateOf<String?>(null) }

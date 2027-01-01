@@ -58,7 +58,10 @@ private val SignalIconOverrides: Map<Int, Int> = mapOf(
 @ReadOnlyComposable
 fun appIconRes(@DrawableRes classicRes: Int): Int {
     val style = LocalAppThemeStyle.current
-    if (style != AppThemeStyle.SIGNAL_DESK && style != AppThemeStyle.OBSIDIAN_GLASS) {
+    if (style != AppThemeStyle.SIGNAL_DESK &&
+        style != AppThemeStyle.OBSIDIAN_GLASS &&
+        style != AppThemeStyle.SKY_LAVENDER
+    ) {
         return classicRes
     }
     return SignalIconOverrides[classicRes] ?: classicRes

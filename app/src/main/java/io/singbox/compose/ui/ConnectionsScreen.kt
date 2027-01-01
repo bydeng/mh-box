@@ -91,6 +91,15 @@ fun ConnectionsScreen(
         )
         return
     }
+    if (LocalAppThemeStyle.current == io.singbox.compose.data.AppThemeStyle.SKY_LAVENDER) {
+        SkyLavenderConnectionsScreen(
+            connection = connection,
+            modifier = modifier,
+            customRules = customRules,
+            onDisconnectAll = onDisconnectAll,
+        )
+        return
+    }
     val snapshot by ConnectionsBus.state.collectAsStateWithLifecycle()
     val active = snapshot.activeConnections
     val closed = snapshot.closedConnections

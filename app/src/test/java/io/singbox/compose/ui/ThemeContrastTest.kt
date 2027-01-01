@@ -214,6 +214,48 @@ class ThemeContrastTest {
         }
     }
 
+    @Test
+    fun skyLavenderThemesMeetReadableContrast() {
+        val schemes = listOf(
+            "sky light" to SkyLightColors,
+            "sky dark" to SkyDarkColors,
+        )
+        schemes.forEach { (name, scheme) ->
+            assertContrast("$name onBackground", scheme.onBackground, "background", scheme.background)
+            assertContrast("$name onSurface", scheme.onSurface, "surface", scheme.surface)
+            assertContrast("$name onSurfaceVariant", scheme.onSurfaceVariant, "surface", scheme.surface)
+            assertContrast("$name onPrimary", scheme.onPrimary, "primary", scheme.primary)
+            assertContrast("$name primary", scheme.primary, "surface", scheme.surface)
+            assertContrast("$name secondary", scheme.secondary, "surface", scheme.surface)
+            assertContrast("$name error", scheme.error, "surface", scheme.surface)
+            assertContrast("$name onError", scheme.onError, "error", scheme.error)
+        }
+        assertContrast(
+            "sky light white on indigoStart",
+            Color.White,
+            "indigoStart",
+            SkyLightPalette.indigoStart,
+        )
+        assertContrast(
+            "sky light white on indigoEnd",
+            Color.White,
+            "indigoEnd",
+            SkyLightPalette.indigoEnd,
+        )
+        assertContrast(
+            "sky dark white on indigoStart",
+            Color.White,
+            "indigoStart",
+            SkyDarkPalette.indigoStart,
+        )
+        assertContrast(
+            "sky dark white on indigoEnd",
+            Color.White,
+            "indigoEnd",
+            SkyDarkPalette.indigoEnd,
+        )
+    }
+
     private fun assertContrast(
         foregroundName: String,
         foreground: Color,

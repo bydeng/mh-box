@@ -121,6 +121,7 @@ fun SingBoxApp(
     val themeStyle = LocalAppThemeStyle.current
     val signalStyle = themeStyle == AppThemeStyle.SIGNAL_DESK
     val obsidianStyle = themeStyle == AppThemeStyle.OBSIDIAN_GLASS
+    val skyStyle = themeStyle == AppThemeStyle.SKY_LAVENDER
 
     LaunchedEffect(snapshot.dataRecoveryMessage) {
         snapshot.dataRecoveryMessage?.takeIf(String::isNotBlank)?.let { message ->
@@ -172,7 +173,7 @@ fun SingBoxApp(
             .fillMaxSize()
             .then(
                 when {
-                    signalStyle || obsidianStyle -> Modifier.background(MaterialTheme.colorScheme.background)
+                    signalStyle || obsidianStyle || skyStyle -> Modifier.background(MaterialTheme.colorScheme.background)
                     else -> Modifier
                         .background(
                             Brush.radialGradient(
@@ -191,6 +192,8 @@ fun SingBoxApp(
             SignalGridBackdrop(modifier = Modifier.matchParentSize())
         } else if (obsidianStyle) {
             ObsidianGlassBackdrop(modifier = Modifier.matchParentSize())
+        } else if (skyStyle) {
+            SkyLavenderBackdrop(modifier = Modifier.matchParentSize())
         }
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -439,6 +442,14 @@ private fun BottomBar(
 ) {
     if (LocalAppThemeStyle.current == AppThemeStyle.OBSIDIAN_GLASS) {
         ObsidianBottomNavBar(
+            labels = AppTab.entries.map { it.label to it.iconRes },
+            selectedIndex = selected.ordinal,
+            onSelectIndex = { index -> onSelect(AppTab.entries[index]) },
+        )
+        return
+    }
+    if (LocalAppThemeStyle.current == AppThemeStyle.SKY_LAVENDER) {
+        SkyBottomNavBar(
             labels = AppTab.entries.map { it.label to it.iconRes },
             selectedIndex = selected.ordinal,
             onSelectIndex = { index -> onSelect(AppTab.entries[index]) },
