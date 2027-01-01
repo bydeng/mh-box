@@ -104,13 +104,13 @@ internal val SkyLightPalette = SkyPalette(
     dark = false,
     bgTop = Color(0xFFEEF0F8),
     bgBottom = Color(0xFFE3E6F5),
-    glass = Color(0xD6FFFFFF),
+    glass = Color(0xFFFAFBFD),
     glassElevated = Color(0xFFE8EBF7),
-    iconTile = Color(0xF5FFFFFF),
+    iconTile = Color(0xFFFFFFFF),
     ink = Color(0xFF1B1F3B),
     muted = Color(0xFF555B7A),
     subtle = Color(0xFF757B99),
-    border = Color(0xF2FFFFFF),
+    border = Color(0xFFE2E6F5),
     borderStrong = Color(0x244A55E8),
     indigo = Color(0xFF4A55E8),
     indigoStart = Color(0xFF5B63F0),
@@ -439,7 +439,7 @@ internal fun SkyGlassCard(
     val container = backgroundColor ?: p.glass
     val stroke = borderColor ?: p.border
     val cardModifier = modifier.fillMaxWidth()
-    val elevation = if (p.dark) 0.dp else 6.dp
+    val elevation = if (p.dark || container.alpha < 1f) 0.dp else 3.dp
     if (onClick != null) {
         Surface(
             onClick = onClick,
@@ -960,9 +960,9 @@ internal fun SkyBottomNavBar(
                 .fillMaxWidth()
                 .heightIn(min = 64.dp),
             shape = RoundedCornerShape(28.dp),
-            color = if (p.dark) Color(0xEB1D2140) else Color(0xE8FFFFFF),
+            color = if (p.dark) Color(0xFF1D2140) else Color(0xFFFCFDFE),
             border = BorderStroke(1.dp, p.border),
-            shadowElevation = if (p.dark) 12.dp else 14.dp,
+            shadowElevation = if (p.dark) 10.dp else 10.dp,
             tonalElevation = 0.dp,
         ) {
             Row(
